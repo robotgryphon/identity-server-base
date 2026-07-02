@@ -1,0 +1,13 @@
+## .NET build output
+bin/
+obj/
+*.user
+
+## Local SQLite database
+*.db
+*.db-wal
+*.db-shm
+
+## Rider / VS
+.idea/
+.vs/

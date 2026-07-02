@@ -1,0 +1,5 @@
+{
+  "appHost": {
+    "path": "IdentityServer.AppHost.csproj"
+  }
+}
