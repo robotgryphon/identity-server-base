@@ -89,6 +89,10 @@ Seeded principals:
   `http://localhost:5080/callback`, audience `api://resource`
 - Demo user — **username** `alice`, **password** `Passw0rd!`
 
+> Prefer runnable code? [`samples/`](samples/README.md) has two standalone `HttpClient` console
+> apps — client credentials and on-behalf-of — that discover, authenticate, and call a protected
+> endpoint end-to-end.
+
 ## Example: client credentials
 
 ```bash
@@ -230,6 +234,9 @@ src/
 test/
   IdentityServer.UnitTests/        Service-level tests (xUnit, in-memory SQLite)
   IdentityServer.IntegrationTests/ Auth-flow tests (WebApplicationFactory over the real host)
+samples/                           Standalone HttpClient consumers (no project references)
+  ClientCredentialsSample/         Service-to-service auth -> protected call
+  OnBehalfOfSample/                Token exchange (OBO) -> protected call
 ```
 
 Both hosts call `AddServiceDefaults()` + `MapDefaultEndpoints()` (adds `/health` + `/alive`) and
