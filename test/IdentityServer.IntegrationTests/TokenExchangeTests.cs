@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using IdentityServer.Data;
 
 namespace IdentityServer.IntegrationTests;
@@ -8,13 +7,14 @@ namespace IdentityServer.IntegrationTests;
 public class TokenExchangeTests(IdentityAppFactory factory)
 {
     [Fact]
-    public async Task Service_exchanges_a_user_token_to_act_on_behalf_of_the_user()
+    public async Task Service_exchanges_a_subject_token_to_act_on_behalf_of_the_caller()
     {
         var client = factory.CreateClient();
 
-        // A genuine user token from the auth code flow becomes the subject token.
-        var userTokens = await Flows.AuthorizationCodeAsync(factory, scope: "orders.read");
-        var subjectToken = userTokens.GetProperty("access_token").GetString()!;
+        // The subject token stands in for an upstream caller's token (here obtained by another
+        // service via client_credentials). svc-orders will act on its behalf.
+        var subjectToken = await Flows.GetAccessTokenAsync(
+            client, DbSeeder.AdminClientId, DbSeeder.AdminClientSecret, "identity.admin", "identity-admin-api");
 
         // svc-orders exchanges it for a token targeting the downstream API.
         var (response, body) = await Flows.PostFormWithBasicAsync(client,
@@ -30,8 +30,8 @@ public class TokenExchangeTests(IdentityAppFactory factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var exchanged = body.GetProperty("access_token").GetString()!;
 
-        // Subject is preserved (the user); audience is the downstream; actor names the delegate.
-        Assert.Equal(DbSeeder.DemoUserId, Jwt.Claim(exchanged, "sub"));
+        // Subject is preserved (the caller); audience is the downstream; actor names the delegate.
+        Assert.Equal(DbSeeder.AdminClientId, Jwt.Claim(exchanged, "sub"));
         Assert.Contains(DbSeeder.DownstreamAudience, Jwt.Audiences(exchanged));
         Assert.Contains(DbSeeder.DemoClientId, Jwt.Claim(exchanged, "act"));
         Assert.Equal("urn:ietf:params:oauth:token-type:access_token",

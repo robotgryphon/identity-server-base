@@ -19,9 +19,10 @@ public class DiscoveryTests(IdentityAppFactory factory)
         Assert.EndsWith("/connect/token", doc.GetProperty("token_endpoint").GetString());
         var grants = doc.GetProperty("grant_types_supported").EnumerateArray().Select(g => g.GetString()).ToList();
         Assert.Contains("client_credentials", grants);
-        Assert.Contains("authorization_code", grants);
-        Assert.Contains("refresh_token", grants);
         Assert.Contains("urn:ietf:params:oauth:grant-type:token-exchange", grants);
+        // No interactive user flows on a service-to-service token service.
+        Assert.DoesNotContain("authorization_code", grants);
+        Assert.DoesNotContain("refresh_token", grants);
     }
 
     [Fact]

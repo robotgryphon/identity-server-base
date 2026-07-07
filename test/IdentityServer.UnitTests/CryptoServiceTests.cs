@@ -34,40 +34,6 @@ public class SecretHasherTests
     }
 }
 
-public class PkceValidatorTests
-{
-    [Fact]
-    public void VerifyS256_accepts_matching_verifier()
-    {
-        // challenge = BASE64URL(SHA256(verifier))
-        const string verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
-        var challenge = TokenHashing.Sha256Base64Url(verifier);
-        Assert.True(PkceValidator.VerifyS256(verifier, challenge));
-    }
-
-    [Fact]
-    public void VerifyS256_rejects_wrong_verifier()
-    {
-        var challenge = TokenHashing.Sha256Base64Url("the-real-verifier-value-that-is-long-enough-01");
-        Assert.False(PkceValidator.VerifyS256("a-different-verifier-value-that-is-long-eno", challenge));
-    }
-
-    [Theory]
-    [InlineData("too-short", false)]
-    [InlineData("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", true)]  // 43 chars, unreserved set
-    public void IsWellFormedVerifier_enforces_length_and_charset(string verifier, bool expected)
-    {
-        Assert.Equal(expected, PkceValidator.IsWellFormedVerifier(verifier));
-    }
-
-    [Fact]
-    public void IsWellFormedVerifier_rejects_disallowed_characters()
-    {
-        var withSpace = new string('a', 42) + " ";
-        Assert.False(PkceValidator.IsWellFormedVerifier(withSpace));
-    }
-}
-
 public class TokenHashingTests
 {
     [Fact]

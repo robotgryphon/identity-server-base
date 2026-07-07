@@ -54,18 +54,6 @@ public class ClientAdminServiceTests
     }
 
     [Fact]
-    public async Task Public_client_is_created_without_a_secret()
-    {
-        await using var db = await TestDatabase.CreateAsync();
-        var req = NewClient("spa") with { RequireClientSecret = false };
-
-        var result = await Service(db).CreateAsync(req);
-
-        Assert.Equal(AdminStatus.Ok, result.Status);
-        Assert.Null(result.Value!.Secret);
-    }
-
-    [Fact]
     public async Task Add_then_revoke_secret()
     {
         await using var db = await TestDatabase.CreateAsync();

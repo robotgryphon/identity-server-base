@@ -9,12 +9,7 @@ public sealed record CreateClientRequest
     public List<string> AllowedGrantTypes { get; init; } = new();
     public List<string> AllowedScopes { get; init; } = new();
     public List<string> AllowedAudiences { get; init; } = new();
-    public List<string> RedirectUris { get; init; } = new();
     public int? AccessTokenLifetimeSeconds { get; init; }
-
-    /// <summary>Public clients (SPA/native) set false and rely on PKCE.</summary>
-    public bool RequireClientSecret { get; init; } = true;
-    public bool RequirePkce { get; init; } = true;
 
     /// <summary>When true (default), the server generates and returns an initial secret.</summary>
     public bool GenerateSecret { get; init; } = true;
@@ -28,10 +23,7 @@ public sealed record UpdateClientRequest
     public List<string>? AllowedGrantTypes { get; init; }
     public List<string>? AllowedScopes { get; init; }
     public List<string>? AllowedAudiences { get; init; }
-    public List<string>? RedirectUris { get; init; }
     public int? AccessTokenLifetimeSeconds { get; init; }
-    public bool? RequireClientSecret { get; init; }
-    public bool? RequirePkce { get; init; }
 }
 
 public sealed record AddSecretRequest
@@ -54,9 +46,6 @@ public sealed record ClientDetail(
     List<string> AllowedGrantTypes,
     List<string> AllowedScopes,
     List<string> AllowedAudiences,
-    List<string> RedirectUris,
-    bool RequireClientSecret,
-    bool RequirePkce,
     int? AccessTokenLifetimeSeconds,
     List<SecretInfo> Secrets);
 

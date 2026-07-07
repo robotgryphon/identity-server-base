@@ -47,35 +47,19 @@ stays readable. Address these before deploying into your secure environment.
   token's `scope` claim in `TokenExchangeAsync`.
 - **Consider `may_act`.** To restrict which clients may act on behalf of a subject, add a
   `may_act` claim to subject tokens and enforce it during exchange.
-- **Subject source.** Trust root is *this server only*. The subject token must be one we issued.
-  When you add a user-facing flow (e.g. authorization code), those user tokens become the natural
-  subject tokens for OBO.
+- **Subject source.** Trust root is *this server only*. The subject token must be one we issued
+  (to a service, via client_credentials — there is no user login here).
+- **Bind tokens to the audience.** Access tokens carry a single `aud` resolved from the `resource`
+  parameter (RFC 8707), validated against the client's allow-list. For OBO, consider additionally
+  verifying that the exchanging service was the intended audience of the subject token.
 
-## Authorization code flow
+## No interactive login
 
-- **Antiforgery is enforced on the login form.** `/account/login` renders an antiforgery request
-  token in a hidden field and validates it on POST; a missing/invalid token is rejected before
-  credentials are checked. (Logout is exempt — it only clears the caller's own session.)
-- **Cookies are hardened.** The session and antiforgery cookies are `HttpOnly` + `SameSite=Lax`
-  (Lax is required so the OAuth redirect — a top-level GET — carries the session), and
-  `SecurePolicy=Always` outside the Development environment. **Serve Production over HTTPS:** the
-  antiforgery system deliberately throws rather than emit a non-secure cookie over plain HTTP, so
-  the login endpoint returns 500 if you run Production without TLS. This is fail-safe by design.
-- **Behind a TLS-terminating reverse proxy**, the app sees the request as HTTP and secure cookies
-  will break. Add `UseForwardedHeaders` (with `ForwardedHeaders.XForwardedProto` and a configured
-  list of known proxies/networks) so `Request.IsHttps` reflects the original scheme.
-- **The login UI is a bare stub.** Replace with your real UI and add lockout on failed logins,
-  MFA, and (if third-party clients are ever added) a consent screen. The user store hashes
-  passwords with PBKDF2 and resists username enumeration via a constant-time miss path.
-- **PKCE is mandatory and S256-only** — `plain` is rejected. Keep it that way; do not add `plain`.
-- **Authorization codes** are single-use, 60s-lived, and stored only as SHA-256 hashes. Consider
-  a background sweep to delete expired/consumed codes and refresh tokens.
-- **Refresh tokens rotate** on every use; replay of a consumed token revokes the whole family for
-  that subject+client. Tune `RefreshTokenLifetimeSeconds`; add absolute (not just sliding) caps if
-  required, and expose a revocation endpoint (RFC 7009) if clients need explicit logout.
-- **Bind tokens to the audience.** User access tokens carry a single `aud` resolved from the
-  `resource` parameter (RFC 8707), validated against the client's allow-list. For OBO, consider
-  additionally verifying that the exchanging service was the intended audience of the subject token.
+This is a trusted service-to-service token service: there is **no user login page, cookie session,
+antiforgery, authorization-code flow, refresh tokens, or PKCE**. All callers are services that
+authenticate to `/connect/token` with their own client secret. User identity, when present, rides
+in a token's `sub` and is enriched via `IUserClaimsProvider` (the server stores no user data). If
+you ever reintroduce a browser-facing flow, restore CSRF protection, hardened cookies, and PKCE.
 
 ## Admin API
 

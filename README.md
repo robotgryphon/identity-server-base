@@ -1,16 +1,19 @@
 # Identity Server
 
-A minimal, dependency-light OAuth 2.0 authorization server built on .NET 10 / ASP.NET Core.
-No third-party OAuth frameworks (no Duende IdentityServer, no OpenIddict) — only first-party
+A minimal, dependency-light OAuth 2.0 token service built on .NET 10 / ASP.NET Core. No
+third-party OAuth frameworks (no Duende IdentityServer, no OpenIddict) — only first-party
 Microsoft platform libraries (EF Core, `Microsoft.IdentityModel.*`, ASP.NET Core `JwtBearer`).
+
+**Trusted service-to-service only** — all callers are services authenticating with their own
+credentials; there is no interactive user login (no login page, cookies, or authorization-code
+flow). User identity, when needed, is carried in a token and resolved through a pluggable
+[claims provider](#users--not-stored-here).
 
 ## Supported flows
 
 | Grant | Spec | Purpose |
 |-------|------|---------|
 | `client_credentials` | RFC 6749 §4.4 | Service-to-service machine tokens |
-| `authorization_code` + PKCE | RFC 6749 §4.1 / RFC 7636 | Interactive user login (public & confidential clients) |
-| `refresh_token` | RFC 6749 §6 | Long-lived sessions; rotated with reuse detection |
 | `urn:ietf:params:oauth:grant-type:token-exchange` | RFC 8693 | Delegation / "on-behalf-of" |
 
 Tokens are JWTs signed with **ES256** (P-256 ECDSA). Resource servers validate them offline
@@ -20,8 +23,7 @@ against the published **JWKS** — no shared secrets, no call back to this serve
 
 The system is two independently deployable web hosts over one shared identity store:
 
-- **`IdentityServer`** — the OAuth/OIDC endpoints (token, authorize, login, discovery, JWKS).
-  Owns the database schema and seed data.
+- **`IdentityServer`** — the token + discovery/JWKS endpoints. Owns the database schema and seed data.
 - **`IdentityServer.Admin`** — the client-registration admin API. A separate deployable that
   validates the identity server's admin tokens and reads/writes the same store.
 
@@ -33,9 +35,7 @@ The system is two independently deployable web hosts over one shared identity st
 |--------|------|-------------|
 | GET  | `/.well-known/openid-configuration` | Authorization Server Metadata (RFC 8414) |
 | GET  | `/.well-known/jwks.json` | Public signing keys (JWKS) |
-| GET  | `/connect/authorize` | Authorization endpoint (auth code + PKCE) |
-| POST | `/connect/token` | Token endpoint (all grants) |
-| GET/POST | `/account/login`, `/account/logout` | Interactive login (session cookie) |
+| POST | `/connect/token` | Token endpoint (client_credentials, token-exchange) |
 | GET  | `/api/whoami` | **Demo** resource server, requires a valid access token |
 
 **`IdentityServer.Admin` host**
@@ -76,19 +76,17 @@ ConnectionStrings__identitydb="$CS" dotnet run --project src/IdentityServer     
 ConnectionStrings__identitydb="$CS" dotnet run --project src/IdentityServer.Admin --urls http://localhost:5081
 ```
 
-> The schema contains no JSON columns: each client's grant types, scopes, audiences, and redirect
-> URIs (and each token's scopes) are stored as primitive rows in dedicated child tables. See
-> [README-DATA.md](README-DATA.md) for the ER diagram and table notes.
+> The schema contains no JSON columns: each client's grant types, scopes, and audiences are stored
+> as primitive rows in dedicated child tables. See [README-DATA.md](README-DATA.md) for the ER
+> diagram and table notes.
 
-On first start it applies EF migrations, generates a signing key, and seeds a demo client:
+On first start it applies EF migrations, generates a signing key, and seeds two demo clients:
 
-Seeded principals:
-
-- Confidential service — **client_id** `svc-orders`, **secret** `demo-secret-change-me`,
-  scopes `orders.read`/`orders.write`, audiences `api://resource`, `api://billing`
-- Public web client — **client_id** `web-portal` (no secret, PKCE), redirect
-  `http://localhost:5080/callback`, audience `api://resource`
-- Demo user — **username** `alice`, **password** `Passw0rd!`
+- Service client — **client_id** `svc-orders`, **secret** `demo-secret-change-me`,
+  grants `client_credentials` + `token-exchange`, scopes `orders.read`/`orders.write`,
+  audiences `api://resource`, `api://billing`
+- Admin client — **client_id** `admin-console`, **secret** `admin-secret-change-me`,
+  scope `identity.admin`, audience `identity-admin-api`
 
 > Prefer runnable code? [`samples/`](samples/README.md) has two standalone `HttpClient` console
 > apps — client credentials and on-behalf-of — that discover, authenticate, and call a protected
@@ -101,58 +99,20 @@ curl -u svc-orders:demo-secret-change-me -X POST http://localhost:5080/connect/t
   -d grant_type=client_credentials -d scope=orders.read -d resource=api://resource
 ```
 
-## Example: authorization code + PKCE
-
-Interactive flow that mints a **user** token. In a browser the user is redirected to
-`/account/login`; below it's driven with curl. PKCE is mandatory (S256 only).
-
-```bash
-# 1. PKCE pair
-VERIFIER=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
-CHALLENGE=$(printf '%s' "$VERIFIER" | openssl dgst -binary -sha256 | openssl base64 | tr '+/' '-_' | tr -d '=')
-
-# 2. establish a login session (browser does this via the /account/login form)
-curl -s -c cookies.txt -X POST http://localhost:5080/account/login \
-  -d username=alice -d 'password=Passw0rd!' -d 'returnUrl=/' -o /dev/null
-
-# 3. authorize -> 302 to redirect_uri?code=...
-LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b cookies.txt -G http://localhost:5080/connect/authorize \
-  --data-urlencode response_type=code --data-urlencode client_id=web-portal \
-  --data-urlencode redirect_uri=http://localhost:5080/callback \
-  --data-urlencode 'scope=orders.read offline_access' --data-urlencode state=xyz \
-  --data-urlencode resource=api://resource \
-  --data-urlencode "code_challenge=$CHALLENGE" --data-urlencode code_challenge_method=S256)
-CODE=$(echo "$LOC" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')
-
-# 4. redeem the code (public client: no secret, PKCE verifier instead)
-curl -s -X POST http://localhost:5080/connect/token \
-  -d grant_type=authorization_code -d "code=$CODE" \
-  -d redirect_uri=http://localhost:5080/callback -d client_id=web-portal \
-  --data-urlencode "code_verifier=$VERIFIER"
-# -> { "access_token": "...", "refresh_token": "...", ... }  (offline_access requested)
-```
-
-Refresh (rotates the refresh token; replaying a spent one revokes the whole family):
-
-```bash
-curl -s -X POST http://localhost:5080/connect/token \
-  -d grant_type=refresh_token -d "refresh_token=$REFRESH" -d client_id=web-portal
-```
-
 ## Example: token exchange (on-behalf-of)
 
-The realistic chain: `web-portal` obtains a user token (above); the `svc-orders` API receives it
-and exchanges it to call a downstream API **on behalf of the user**. The issued token keeps
-`sub` = the user, sets `aud` = the downstream, and adds an `act` claim naming the delegate
-(RFC 8693 §4.1), preserving any prior `act` chain.
+A middle-tier service (`svc-orders`) receives an access token from an upstream caller and
+exchanges it to call a downstream API **on behalf of** that caller. The issued token keeps `sub` =
+the caller, sets `aud` = the downstream, and adds an `act` claim naming the delegate (RFC 8693
+§4.1), preserving any prior `act` chain.
 
 ```bash
 curl -u svc-orders:demo-secret-change-me -X POST http://localhost:5080/connect/token \
   -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
-  --data-urlencode "subject_token=$USER_ACCESS_TOKEN" \
+  --data-urlencode "subject_token=$SUBJECT_TOKEN" \
   -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
   -d scope=orders.read -d resource=api://billing
-# -> access token: sub=<alice>, aud=api://billing, act={ sub: svc-orders }
+# -> access token: sub=<caller>, aud=api://billing, act={ sub: svc-orders }
 ```
 
 ## Admin API — client registration
@@ -225,19 +185,21 @@ src/
     HostingExtensions.cs           AddIdentityInfrastructure() — DbContext + service DI
     AuthenticationExtensions.cs    AddIdentityAccessTokenValidation(), AddAdminApiPolicy()
 
-  IdentityServer/                  OAuth host (references Infrastructure + ServiceDefaults)
+  IdentityServer/                  Token host (references Infrastructure + ServiceDefaults)
     Program.cs                     Composition root; owns migrations + seeding
-    Endpoints/                     Token / Authorize / Account / Discovery + OAuth helpers
+    Endpoints/                     Token / Discovery + OAuth helpers
 
   IdentityServer.Admin/            Admin API host (references Infrastructure + ServiceDefaults)
     Program.cs                     Resource server over the shared store — no migrate/seed
     ClientAdminEndpoints.cs        /admin/clients HTTP layer
 test/
   IdentityServer.UnitTests/        Service-level tests (xUnit, in-memory SQLite via EnsureCreated)
-  IdentityServer.IntegrationTests/ Auth-flow tests (WebApplicationFactory, SQLite-backed)
+  IdentityServer.IntegrationTests/ Token-flow tests (WebApplicationFactory, SQLite-backed)
 samples/                           Standalone HttpClient consumers (no project references)
   ClientCredentialsSample/         Service-to-service auth -> protected call
   OnBehalfOfSample/                Token exchange (OBO) -> protected call
+sql/
+  create-identity-database.sql     Hand-run schema + admin bootstrap (no EF migrations needed)
 ```
 
 Both hosts call `AddServiceDefaults()` + `MapDefaultEndpoints()` (adds `/health` + `/alive`) and
@@ -247,23 +209,21 @@ schema; the admin host is a stateless consumer of it.
 ## Tests
 
 ```bash
-dotnet test                                      # everything (59 tests)
+dotnet test                                      # everything
 dotnet test test/IdentityServer.UnitTests        # services only
-dotnet test test/IdentityServer.IntegrationTests # auth flows only
+dotnet test test/IdentityServer.IntegrationTests # token flows only
 ```
 
 Tests run on **SQLite** (fast, no container needed): the domain model is provider-agnostic, so
 `EnsureCreated` builds the same denormalized schema SQL Server gets from migrations.
 
 - **Unit tests** cover the Infrastructure services against an in-memory SQLite database
-  (`SecretHasher`, `PkceValidator`, `TokenHashing`, `SigningKeyService`, `TokenService`,
-  `AuthorizationCodeService`, `RefreshTokenService`, `UserStore`, `ClientAuthenticator`,
-  `ClientAdminService`) — including key rotation, code single-use, refresh reuse-detection,
-  and token issue/validate round-trips.
+  (`SecretHasher`, `TokenHashing`, `SigningKeyService`, `TokenService`, `ClientAuthenticator`,
+  `ClientAdminService`) — including key rotation, claim enrichment, and token issue/validate
+  round-trips.
 - **Integration tests** boot the real identity host with `WebApplicationFactory` against a
   throwaway SQLite database and drive the flows over HTTP: discovery/JWKS, `client_credentials`
-  (+ wrong secret / bad scope), the full authorization-code + PKCE login → code → token, refresh
-  rotation with reuse rejection, token exchange (OBO), and the protected resource server.
+  (+ wrong secret / bad scope), token exchange (OBO), and the protected resource server.
 
 ## Before production
 

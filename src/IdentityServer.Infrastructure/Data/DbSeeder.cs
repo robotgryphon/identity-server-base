@@ -21,28 +21,30 @@ public static class DbSeeder
     public const string AdminClientId = "admin-console";
     public const string AdminClientSecret = "admin-secret-change-me";
 
-    // Public web client + demo user for the authorization code flow.
-    public const string WebClientId = "web-portal";
-    public const string WebRedirectUri = "http://localhost:5080/callback";
-    public const string DemoUserId = "11111111-1111-1111-1111-111111111111";
-    public const string DemoUsername = "alice";
-    public const string DemoUserPassword = "Passw0rd!";
-
     public static async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)
     {
         await using var scope = services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var db = sp.GetRequiredService<IdentityDbContext>();
         var clock = sp.GetRequiredService<TimeProvider>();
+        var options = sp.GetRequiredService<IdentityServerOptions>();
 
-        // SQL Server (production) uses versioned migrations; other providers (SQLite in tests)
-        // build the schema straight from the model.
-        if (db.Database.ProviderName == "Microsoft.EntityFrameworkCore.SqlServer")
-            await db.Database.MigrateAsync(ct);
-        else
-            await db.Database.EnsureCreatedAsync(ct);
+        // Schema init is skipped when managed externally (e.g. via sql/create-identity-database.sql).
+        if (options.AutoMigrate)
+        {
+            // SQL Server (production) uses versioned migrations; other providers (SQLite in tests)
+            // build the schema straight from the model.
+            if (db.Database.ProviderName == "Microsoft.EntityFrameworkCore.SqlServer")
+                await db.Database.MigrateAsync(ct);
+            else
+                await db.Database.EnsureCreatedAsync(ct);
+        }
 
+        // The running server always needs an active signing key (a plain INSERT, no DDL).
         await sp.GetRequiredService<SigningKeyService>().EnsureActiveKeyAsync(ct);
+
+        if (!options.SeedDemoData)
+            return;
 
         if (!await db.Clients.AnyAsync(c => c.ClientId == DemoClientId, ct))
         {
@@ -75,39 +77,6 @@ public static class DbSeeder
             admin.ReplaceScopes([AdminApi.Scope]);
             admin.ReplaceAudiences([AdminApi.Audience]);
             db.Clients.Add(admin);
-            await db.SaveChangesAsync(ct);
-        }
-
-        // Public SPA/web client for the authorization code flow (PKCE, no secret).
-        if (!await db.Clients.AnyAsync(c => c.ClientId == WebClientId, ct))
-        {
-            var web = new Client
-            {
-                ClientId = WebClientId,
-                DisplayName = "Web Portal (demo)",
-                Enabled = true,
-                RequireClientSecret = false,
-                RequirePkce = true,
-            };
-            web.ReplaceGrantTypes([GrantTypes.AuthorizationCode, GrantTypes.RefreshToken]);
-            web.ReplaceScopes(["orders.read", "orders.write"]);
-            web.ReplaceAudiences([DemoAudience]);
-            web.ReplaceRedirectUris([WebRedirectUri]);
-            db.Clients.Add(web);
-            await db.SaveChangesAsync(ct);
-        }
-
-        // Demo end user for interactive login.
-        if (!await db.Users.AnyAsync(u => u.Id == DemoUserId, ct))
-        {
-            db.Users.Add(new User
-            {
-                Id = DemoUserId,
-                Username = DemoUsername,
-                DisplayName = "Alice Example",
-                Enabled = true,
-                PasswordHash = SecretHasher.Hash(DemoUserPassword),
-            });
             await db.SaveChangesAsync(ct);
         }
     }

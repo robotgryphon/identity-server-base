@@ -45,11 +45,11 @@ keeps `sub` = the caller and gains an `act` claim; the resource sees both:
   -> {"subject":"admin-console","client_id":"svc-orders","scope":"orders.read","acting_as":"{\"sub\":\"svc-orders\"}"}
 ```
 
-By default it mints a stand-in caller token via client credentials so it runs non-interactively.
-To exchange a **real user token** (e.g. one obtained from the authorization-code flow), pass it in:
+By default it mints a stand-in caller token via client credentials. To exchange a **specific
+token** (e.g. the one an upstream service forwarded to you), pass it in:
 
 ```bash
-SUBJECT_TOKEN="<a user access token>" dotnet run --project samples/OnBehalfOfSample
+SUBJECT_TOKEN="<an access token this server issued>" dotnet run --project samples/OnBehalfOfSample
 ```
 
 > The seeded demo credentials these samples use (`svc-orders` / `demo-secret-change-me`, etc.) are

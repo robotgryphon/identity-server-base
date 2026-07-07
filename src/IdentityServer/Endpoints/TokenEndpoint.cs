@@ -1,5 +1,6 @@
 using IdentityServer.Domain;
 using IdentityServer.Services;
+using IdentityServer.Users;
 
 namespace IdentityServer.Endpoints;
 
@@ -16,8 +17,7 @@ public static class TokenEndpoint
         HttpContext http,
         ClientAuthenticator clientAuth,
         TokenService tokens,
-        AuthorizationCodeService codes,
-        RefreshTokenService refreshTokens,
+        IUserClaimsProvider userClaims,
         IdentityServerOptions options,
         CancellationToken ct)
     {
@@ -34,12 +34,8 @@ public static class TokenEndpoint
             return OAuthHelpers.Error(OAuthErrors.UnsupportedGrantType,
                 $"grant_type '{grantType}' is not supported.");
 
-        // authorization_code and refresh_token may be used by public clients (PKCE, no secret);
-        // the other grants always require confidential client authentication.
-        var isCodeFlow = grantType is GrantTypes.AuthorizationCode or GrantTypes.RefreshToken;
-        var auth = isCodeFlow
-            ? await clientAuth.ResolveForCodeFlowAsync(http.Request, form, ct)
-            : await clientAuth.AuthenticateAsync(http.Request, form, ct);
+        // All clients are confidential (service-to-service) — always authenticate with a secret.
+        var auth = await clientAuth.AuthenticateAsync(http.Request, form, ct);
         if (!auth.Succeeded)
             return OAuthHelpers.InvalidClient(auth.ErrorDescription);
         var client = auth.Client!;
@@ -49,11 +45,7 @@ public static class TokenEndpoint
             GrantTypes.ClientCredentials =>
                 await ClientCredentialsAsync(http, form, client, tokens, options, ct),
             GrantTypes.TokenExchange =>
-                await TokenExchangeAsync(http, form, client, tokens, options, ct),
-            GrantTypes.AuthorizationCode =>
-                await AuthorizationCodeAsync(http, form, client, tokens, codes, refreshTokens, options, ct),
-            GrantTypes.RefreshToken =>
-                await RefreshTokenAsync(http, form, client, tokens, refreshTokens, options, ct),
+                await TokenExchangeAsync(http, form, client, tokens, userClaims, options, ct),
             _ => OAuthHelpers.Error(OAuthErrors.UnsupportedGrantType,
                 $"grant_type '{grantType}' is not supported."),
         };
@@ -78,9 +70,9 @@ public static class TokenEndpoint
         var issuer = OAuthHelpers.ResolveIssuer(http.Request, options);
         var lifetime = client.AccessTokenLifetimeSeconds ?? options.AccessTokenLifetimeSeconds;
 
-        // Machine identity: subject is the client itself, no actor.
+        // Machine identity: subject is the client itself, no actor, no user claims.
         var issued = await tokens.IssueAccessTokenAsync(
-            issuer, client.ClientId, client.ClientId, audience!, scopes, actor: null, lifetime, ct);
+            issuer, client.ClientId, client.ClientId, audience!, scopes, actor: null, lifetime, ct: ct);
 
         return TokenResponse(issued);
     }
@@ -89,7 +81,7 @@ public static class TokenEndpoint
 
     private static async Task<IResult> TokenExchangeAsync(
         HttpContext http, IFormCollection form, Client client,
-        TokenService tokens, IdentityServerOptions options, CancellationToken ct)
+        TokenService tokens, IUserClaimsProvider userClaims, IdentityServerOptions options, CancellationToken ct)
     {
         if (!client.AllowsGrant(GrantTypes.TokenExchange))
             return OAuthHelpers.Error(OAuthErrors.UnauthorizedClient,
@@ -136,103 +128,11 @@ public static class TokenEndpoint
             actor[JwtClaims.Actor] = priorAct;
 
         var lifetime = client.AccessTokenLifetimeSeconds ?? options.AccessTokenLifetimeSeconds;
+        var extra = await userClaims.GetClaimsAsync(subject, ct);
         var issued = await tokens.IssueAccessTokenAsync(
-            issuer, subject, client.ClientId, audience!, scopes, actor, lifetime, ct);
+            issuer, subject, client.ClientId, audience!, scopes, actor, lifetime, extra, ct);
 
         return TokenResponse(issued, TokenTypes.AccessToken);
-    }
-
-    // ---- authorization_code (RFC 6749 §4.1 + PKCE RFC 7636) ----------------------------
-
-    private static async Task<IResult> AuthorizationCodeAsync(
-        HttpContext http, IFormCollection form, Client client,
-        TokenService tokens, AuthorizationCodeService codes, RefreshTokenService refreshTokens,
-        IdentityServerOptions options, CancellationToken ct)
-    {
-        if (!client.AllowsGrant(GrantTypes.AuthorizationCode))
-            return OAuthHelpers.Error(OAuthErrors.UnauthorizedClient,
-                "Client is not permitted to use the authorization_code grant.");
-
-        var code = form["code"].ToString();
-        if (string.IsNullOrEmpty(code))
-            return OAuthHelpers.Error(OAuthErrors.InvalidRequest, "code is required.");
-
-        var redeemed = await codes.RedeemAsync(code, ct);
-        if (redeemed is null)
-            return OAuthHelpers.Error(OAuthErrors.InvalidGrant, "Authorization code is invalid or expired.");
-
-        // The code is bound to the client and redirect_uri it was issued for.
-        if (redeemed.ClientId != client.ClientId)
-            return OAuthHelpers.Error(OAuthErrors.InvalidGrant, "Authorization code was issued to another client.");
-        if (redeemed.RedirectUri != form["redirect_uri"].ToString())
-            return OAuthHelpers.Error(OAuthErrors.InvalidGrant, "redirect_uri does not match the authorization request.");
-
-        // PKCE proof.
-        var verifier = form["code_verifier"].ToString();
-        if (string.IsNullOrEmpty(verifier) || !PkceValidator.VerifyS256(verifier, redeemed.CodeChallenge))
-            return OAuthHelpers.Error(OAuthErrors.InvalidGrant, "Invalid PKCE code_verifier.");
-
-        var issuer = OAuthHelpers.ResolveIssuer(http.Request, options);
-        var lifetime = client.AccessTokenLifetimeSeconds ?? options.AccessTokenLifetimeSeconds;
-        var accessScopes = redeemed.Scopes.Where(s => s != ScopeNames.OfflineAccess).ToArray();
-
-        // User identity: subject is the end user, no actor.
-        var issued = await tokens.IssueAccessTokenAsync(
-            issuer, redeemed.SubjectId, client.ClientId, redeemed.Audience ?? "",
-            accessScopes, actor: null, lifetime, ct);
-
-        string? refreshToken = null;
-        if (redeemed.Scopes.Contains(ScopeNames.OfflineAccess) && client.AllowsGrant(GrantTypes.RefreshToken))
-            refreshToken = await refreshTokens.IssueAsync(
-                client.ClientId, redeemed.SubjectId, redeemed.Scopes, redeemed.Audience, ct);
-
-        return TokenResponse(issued, refreshToken: refreshToken);
-    }
-
-    // ---- refresh_token (RFC 6749 §6, with rotation) ------------------------------------
-
-    private static async Task<IResult> RefreshTokenAsync(
-        HttpContext http, IFormCollection form, Client client,
-        TokenService tokens, RefreshTokenService refreshTokens,
-        IdentityServerOptions options, CancellationToken ct)
-    {
-        if (!client.AllowsGrant(GrantTypes.RefreshToken))
-            return OAuthHelpers.Error(OAuthErrors.UnauthorizedClient,
-                "Client is not permitted to use the refresh_token grant.");
-
-        var presented = form["refresh_token"].ToString();
-        if (string.IsNullOrEmpty(presented))
-            return OAuthHelpers.Error(OAuthErrors.InvalidRequest, "refresh_token is required.");
-
-        var record = await refreshTokens.RedeemAsync(presented, client.ClientId, ct);
-        if (record is null)
-            return OAuthHelpers.Error(OAuthErrors.InvalidGrant, "Refresh token is invalid, expired, or reused.");
-
-        // Optional down-scoping: requested scopes must be a subset of the token's scopes.
-        var scopes = record.Scopes.ToList();
-        var requested = OAuthHelpers.ParseSpaceList(form["scope"].ToString());
-        if (requested.Length > 0)
-        {
-            var disallowed = requested.Where(s => !record.Scopes.Contains(s)).ToArray();
-            if (disallowed.Length > 0)
-                return OAuthHelpers.Error(OAuthErrors.InvalidScope,
-                    $"Requested scope(s) exceed the refresh token grant: {string.Join(", ", disallowed)}.");
-            scopes = requested.ToList();
-        }
-
-        var issuer = OAuthHelpers.ResolveIssuer(http.Request, options);
-        var lifetime = client.AccessTokenLifetimeSeconds ?? options.AccessTokenLifetimeSeconds;
-        var accessScopes = scopes.Where(s => s != ScopeNames.OfflineAccess).ToArray();
-
-        var issued = await tokens.IssueAccessTokenAsync(
-            issuer, record.SubjectId, client.ClientId, record.Audience ?? "",
-            accessScopes, actor: null, lifetime, ct);
-
-        // Rotation: mint a replacement refresh token carrying the (possibly narrowed) scopes.
-        var rotated = await refreshTokens.IssueAsync(
-            client.ClientId, record.SubjectId, scopes, record.Audience, ct);
-
-        return TokenResponse(issued, refreshToken: rotated);
     }
 
     // ---- shared helpers ----------------------------------------------------------------
@@ -294,8 +194,7 @@ public static class TokenEndpoint
         return true;
     }
 
-    private static IResult TokenResponse(
-        IssuedToken issued, string? issuedTokenType = null, string? refreshToken = null)
+    private static IResult TokenResponse(IssuedToken issued, string? issuedTokenType = null)
     {
         var body = new Dictionary<string, object?>
         {
@@ -306,8 +205,6 @@ public static class TokenEndpoint
         };
         if (issuedTokenType is not null)
             body["issued_token_type"] = issuedTokenType; // RFC 8693 §2.2.1
-        if (refreshToken is not null)
-            body["refresh_token"] = refreshToken;
 
         return Results.Json(body, statusCode: StatusCodes.Status200OK);
     }

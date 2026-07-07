@@ -17,12 +17,16 @@ public sealed class IdentityServerOptions
     /// <summary>Clock skew tolerated when validating incoming subject tokens.</summary>
     public int ClockSkewSeconds { get; set; } = 30;
 
-    /// <summary>Lifetime of an authorization code. Keep short — codes are single-use.</summary>
-    public int AuthorizationCodeLifetimeSeconds { get; set; } = 60;
+    /// <summary>
+    /// Create/migrate the database schema at start-up. Set false when the schema is managed
+    /// externally (e.g. applied via sql/create-identity-database.sql) so the app never runs EF
+    /// migrations — useful when the runtime DB login lacks DDL rights.
+    /// </summary>
+    public bool AutoMigrate { get; set; } = true;
 
-    /// <summary>Lifetime of a refresh token (rotated on each use).</summary>
-    public int RefreshTokenLifetimeSeconds { get; set; } = 14 * 24 * 3600;
-
-    /// <summary>ECDSA curve / algorithm used to sign newly generated keys.</summary>
-    public string SigningAlgorithm { get; set; } = "ES256";
+    /// <summary>
+    /// Seed the built-in demo clients (svc-orders, admin-console) at start-up. Set false for real
+    /// deployments where clients are provisioned externally.
+    /// </summary>
+    public bool SeedDemoData { get; set; } = true;
 }

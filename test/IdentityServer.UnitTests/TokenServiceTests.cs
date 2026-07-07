@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using IdentityServer;
 using IdentityServer.Services;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -36,6 +37,30 @@ public class TokenServiceTests
         Assert.Equal("read write", jwt.GetClaim("scope").Value);
         Assert.Contains("api://x", jwt.Audiences);
         Assert.False(string.IsNullOrEmpty(jwt.GetClaim("jti").Value));
+    }
+
+    [Fact]
+    public async Task IssueAccessToken_merges_extra_claims_and_ignores_reserved()
+    {
+        await using var db = await TestDatabase.CreateAsync();
+        var tokens = await CreateAsync(db);
+
+        var issued = await tokens.IssueAccessTokenAsync(
+            Issuer, subject: "user-1", clientId: "svc", audience: "api://x",
+            scopes: ["read"], actor: null, lifetimeSeconds: 3600,
+            extraClaims: [
+                new Claim("name", "Alice"),
+                new Claim("role", "admin"),
+                new Claim("role", "ops"),
+                new Claim("sub", "attacker"), // reserved — must be ignored
+            ]);
+
+        var jwt = new JsonWebToken(issued.AccessToken);
+        Assert.Equal("user-1", jwt.Subject);                       // reserved sub not overridden
+        Assert.Equal("Alice", jwt.GetClaim("name").Value);
+        // Claims sharing a type are emitted as a JSON array.
+        var roles = jwt.Claims.Where(c => c.Type == "role").Select(c => c.Value).ToArray();
+        Assert.Equal(["admin", "ops"], roles);
     }
 
     [Fact]

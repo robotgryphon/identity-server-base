@@ -1,32 +1,57 @@
 # Data model
 
-The identity store runs on **SQL Server**. The schema contains **no JSON columns** — every value
-is a primitive, bounded column. Where the domain has a collection (a client's grant types, scopes,
-audiences, redirect URIs; a token's scopes) it is modelled as a dedicated child table of
-`(Id, FK, Value)` rows rather than a serialized blob.
+The identity store runs on **SQL Server**. It backs a trusted service-to-service token service —
+just registered clients and signing keys; there is no user, session, authorization-code, or
+refresh-token state. The schema contains **no JSON columns** — every value is a primitive, bounded
+column. Where a client has a collection (grant types, scopes, audiences) it is modelled as a
+dedicated child table of `(Id, FK, Value)` rows rather than a serialized blob.
 
 Migrations live in [`src/IdentityServer.Infrastructure/Data/Migrations`](src/IdentityServer.Infrastructure/Data/Migrations);
 the model is defined in [`IdentityDbContext`](src/IdentityServer.Infrastructure/Data/IdentityDbContext.cs).
+
+## Creating the schema without EF migrations
+
+For environments that manage their own schema, [`sql/create-identity-database.sql`](sql/create-identity-database.sql)
+creates every table (with keys, foreign keys, and indexes) and seeds the **`admin-console`** client
+— the minimum needed to start using the admin API. Run it once in your target database:
+
+```bash
+sqlcmd -S <server> -d <database> -U <user> -P <pwd> -C -i sql/create-identity-database.sql
+```
+
+Then tell the app not to manage the schema itself:
+
+| Option (`IdentityServer:…`) | Default | Set to `false` when… |
+|-----------------------------|---------|----------------------|
+| `AutoMigrate` | `true` | the schema is applied by the SQL script (skips EF migrate/create at start-up) |
+| `SeedDemoData` | `true` | clients are provisioned externally (skips seeding svc-orders/admin-console) |
+
+```bash
+# e.g. run a host against an externally-managed database:
+ConnectionStrings__identitydb="Server=…;Database=…;User Id=…;Password=…;TrustServerCertificate=true" \
+  IdentityServer__AutoMigrate=false IdentityServer__SeedDemoData=false \
+  dotnet run --project src/IdentityServer
+```
+
+The script also records the migration in `__EFMigrationsHistory`, so if you leave `AutoMigrate`
+at its default the app's start-up migration simply finds the schema current and does nothing. The
+identity server still generates its ES256 signing key on first start (a plain `INSERT`).
+Seeded secret: `admin-console` / `admin-secret-change-me` — **rotate it before real use.**
 
 ## Entity–relationship diagram
 
 ```mermaid
 erDiagram
-    Clients ||--o{ ClientGrantType   : "allowed grant types"
-    Clients ||--o{ ClientScope       : "allowed scopes"
-    Clients ||--o{ ClientAudience    : "allowed audiences"
-    Clients ||--o{ ClientRedirectUri : "redirect URIs"
-    Clients ||--o{ ClientSecrets     : "hashed secrets"
-    AuthorizationCodes ||--o{ AuthorizationCodeScope : "granted scopes"
-    RefreshTokens      ||--o{ RefreshTokenScope      : "granted scopes"
+    Clients ||--o{ ClientGrantType : "allowed grant types"
+    Clients ||--o{ ClientScope     : "allowed scopes"
+    Clients ||--o{ ClientAudience  : "allowed audiences"
+    Clients ||--o{ ClientSecrets   : "hashed secrets"
 
     Clients {
         string ClientId PK "max 200"
         string DisplayName "max 200"
         bool   Enabled
         int    AccessTokenLifetimeSeconds "null = server default"
-        bool   RequirePkce
-        bool   RequireClientSecret "false = public client"
     }
     ClientGrantType {
         int    Id PK "identity"
@@ -39,11 +64,6 @@ erDiagram
         string Value "max 400"
     }
     ClientAudience {
-        int    Id PK "identity"
-        string ClientId FK "max 200"
-        string Value "max 400"
-    }
-    ClientRedirectUri {
         int    Id PK "identity"
         string ClientId FK "max 200"
         string Value "max 400"
@@ -65,80 +85,34 @@ erDiagram
         datetimeoffset RetiredAt "null = active/current"
         bool   IsActive
     }
-
-    Users {
-        string Id PK "max 100, the sub claim"
-        string Username UK "max 200"
-        string PasswordHash "PBKDF2, max 400"
-        string DisplayName "max 200"
-        bool   Enabled
-    }
-
-    AuthorizationCodes {
-        string CodeHash PK "SHA-256, max 100"
-        string ClientId "to Clients by value"
-        string SubjectId "to Users.Id by value"
-        string RedirectUri "max 2000"
-        string Audience "null"
-        string CodeChallenge "PKCE, max 200"
-        string CodeChallengeMethod "S256"
-        datetimeoffset CreatedAt
-        datetimeoffset ExpiresAt
-        bool   Consumed
-    }
-    AuthorizationCodeScope {
-        int    Id PK "identity"
-        string CodeHash FK "max 100"
-        string Value "max 400"
-    }
-
-    RefreshTokens {
-        string TokenHash PK "SHA-256, max 100"
-        string ClientId "to Clients by value"
-        string SubjectId "to Users.Id by value, indexed"
-        string Audience "null"
-        datetimeoffset CreatedAt
-        datetimeoffset ExpiresAt
-        datetimeoffset ConsumedAt "null = live; set = spent"
-    }
-    RefreshTokenScope {
-        int    Id PK "identity"
-        string TokenHash FK "max 100"
-        string Value "max 400"
-    }
 ```
 
-**Legend.** `PK` primary key · `FK` foreign key (all `ON DELETE CASCADE`) · `UK` unique. `||--o{`
-is a one-to-many parent→child relationship enforced by a foreign key. Attribute types are logical;
-`max N` is the `nvarchar(N)` length. Exact SQL types are listed in the notes below.
+**Legend.** `PK` primary key · `FK` foreign key (all `ON DELETE CASCADE`) · `||--o{` is a
+one-to-many parent→child relationship enforced by a foreign key. Attribute types are logical;
+`max N` is the `nvarchar(N)` length. Exact SQL types are in the notes below.
 
-> **Not every reference is a foreign key.** `AuthorizationCodes` / `RefreshTokens` carry `ClientId`
-> and `SubjectId` as plain values ("by value" above) — there is deliberately **no** FK to `Clients`
-> / `Users`. These are short-lived operational records; decoupling them means deleting a client or
-> user never cascade-deletes (or blocks on) live tokens, and token validation stays a single-row
-> lookup. The only FKs are the child value/scope tables, which are true aggregates of their parent.
+> `SigningKeys` stands alone — it holds the server's own keys, unrelated to any client.
 
 ## Notes on the key tables
 
 ### `Clients` and its value tables — the heart of the denormalization
 
-A client's four string collections each live in their own table:
+A client's three string collections each live in their own table:
 
 | Collection | Table | Column | Example rows |
 |-----------|-------|--------|--------------|
 | Grant types | `ClientGrantType` | `Value nvarchar(400)` | `client_credentials`, `urn:…:token-exchange` |
 | Scopes | `ClientScope` | `Value nvarchar(400)` | `orders.read`, `orders.write` |
 | Audiences | `ClientAudience` | `Value nvarchar(400)` | `api://resource`, `api://billing` |
-| Redirect URIs | `ClientRedirectUri` | `Value nvarchar(400)` | `https://app/callback` |
 
 - Each row is `Id` (identity PK) + `ClientId` (FK, cascade) + `Value`, with a **unique index on
   `(ClientId, Value)`** so a value can't be listed twice for a client.
 - In code these surface as `IReadOnlyList<string>` facades (`AllowedScopes`, `AllowedGrantTypes`,
-  …) and are auto-included when a client loads, so callers never touch the child tables directly.
-- Deleting a client cascades to all four value tables and to `ClientSecrets`.
-- Scalar client settings live on `Clients` itself: `Enabled`, `RequirePkce`, and
-  `RequireClientSecret` (`false` marks a **public** client — SPA/native — that authenticates with
-  PKCE and holds no secret).
+  `AllowedAudiences`) and are auto-included when a client loads, so callers never touch the child
+  tables directly.
+- Deleting a client cascades to all three value tables and to `ClientSecrets`.
+- Scalar client settings live on `Clients` itself: `Enabled` and an optional per-client
+  `AccessTokenLifetimeSeconds`. All clients are confidential (they authenticate with a secret).
 
 ### `ClientSecrets` — rotatable, hashed credentials
 
@@ -154,35 +128,21 @@ retired keys are kept (and still published in the JWKS) so tokens signed under t
 until they expire. `PrivateKeyPem nvarchar(4000)` holds the PKCS#8 private key — **encrypt this
 column at rest (KMS/HSM) in production** (see [SecurityNotes.md](SecurityNotes.md)).
 
-### `Users` — the interactive login subjects
+### Users — not stored here
 
-`Id nvarchar(100)` is the stable, opaque `sub` placed in tokens issued for the user (never reuse
-it). `Username` is uniquely indexed; `PasswordHash` is PBKDF2. Only the authorization-code flow
-touches this table.
+The identity server owns no user table. When a token carries a user subject (e.g. through
+token-exchange), extra claims for that subject are looked up through a swappable abstraction —
+[`IUserClaimsProvider`](src/IdentityServer.Domain/Users/IUserClaimsProvider.cs):
 
-### `AuthorizationCodes` (+ `AuthorizationCodeScope`) — single-use, short-lived
+- **`IUserClaimsProvider.GetClaimsAsync(subject)`** — return the `Claim`s (name, email, roles) to
+  embed in the token being generated for that subject.
 
-- The primary key is the **SHA-256 hash** of the code (`CodeHash nvarchar(100)`) — a DB leak never
-  exposes a usable code. Redemption looks up by hash.
-- `Consumed` enforces single use; `ExpiresAt` keeps codes short-lived (~60s). Redemption also
-  checks the PKCE `CodeChallenge` / `CodeChallengeMethod` against the verifier and that the
-  presented `RedirectUri` matches the one bound to the code.
-- Granted scopes are rows in `AuthorizationCodeScope` (FK + cascade, unique per `(CodeHash, Value)`).
-
-### `RefreshTokens` (+ `RefreshTokenScope`) — rotated with reuse detection
-
-- Stored only as a **SHA-256 hash** (`TokenHash nvarchar(100)`, the PK). `ConsumedAt` drives
-  rotation: a live token has `ConsumedAt = NULL`; redeeming it sets the timestamp and issues a
-  replacement.
-- Presenting an **already-consumed** token signals theft — the whole token family for that
-  `(SubjectId, ClientId)` is revoked. `SubjectId` is indexed (`IX_RefreshTokens_SubjectId`) to make
-  that family sweep cheap.
-- Granted scopes are rows in `RefreshTokenScope` (FK + cascade, unique per `(TokenHash, Value)`).
+The default (`NullUserClaimsProvider`) adds nothing; register your own after
+`AddIdentityInfrastructure()` to plug in your directory/user service.
 
 ## Cross-cutting conventions
 
-- **Opaque credentials are never stored in the clear.** Client secrets and user passwords are
-  PBKDF2 hashes; authorization codes and refresh tokens are SHA-256 hashes used as primary keys.
+- **Secrets are never stored in the clear.** Client secrets are PBKDF2 hashes.
 - **All timestamps are `datetimeoffset`** (UTC), so lifetime/expiry comparisons are unambiguous.
 - **No `nvarchar(max)`, no JSON.** Every string column is length-bounded; every list is a child
   table of primitive rows.

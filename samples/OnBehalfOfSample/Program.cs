@@ -18,10 +18,10 @@ using System.Text.Json;
 //        subject_token=<caller token>&resource=<downstream API>
 //   4. call the protected resource with the exchanged token
 //
-// NOTE on the subject token: in production it is the end user's access token (from the
-// authorization-code flow), forwarded by the caller in the Authorization header. To keep this
-// sample non-interactive, we mint a stand-in via client_credentials (as "admin-console",
-// standing in for the upstream caller). Set SUBJECT_TOKEN=<jwt> to use a real token instead.
+// NOTE on the subject token: in production it is the token the upstream caller sent in its
+// Authorization header (issued by this server). Here we mint a stand-in via client_credentials
+// (as "admin-console", standing in for the upstream caller). Set SUBJECT_TOKEN=<jwt> to use a
+// real token instead.
 //
 // Run the identity server first:  dotnet run --project src/IdentityServer --urls http://localhost:5080
 // Then:                           dotnet run --project samples/OnBehalfOfSample

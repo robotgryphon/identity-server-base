@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -11,6 +12,13 @@ public sealed class TokenService(SigningKeyService keys, IdentityServerOptions o
 {
     private static readonly JsonWebTokenHandler Handler = new();
 
+    // Claims the server controls; a claims provider may not overwrite these.
+    private static readonly HashSet<string> ReservedClaims =
+    [
+        JwtClaims.Subject, JwtClaims.ClientId, JwtClaims.Scope, JwtClaims.JwtId,
+        JwtClaims.Actor, JwtClaims.Audience, "iss", "exp", "iat", "nbf", "typ",
+    ];
+
     public async Task<IssuedToken> IssueAccessTokenAsync(
         string issuer,
         string subject,
@@ -19,6 +27,7 @@ public sealed class TokenService(SigningKeyService keys, IdentityServerOptions o
         IReadOnlyCollection<string> scopes,
         IReadOnlyDictionary<string, object>? actor,
         int lifetimeSeconds,
+        IReadOnlyCollection<Claim>? extraClaims = null,
         CancellationToken ct = default)
     {
         var now = clock.GetUtcNow();
@@ -32,6 +41,17 @@ public sealed class TokenService(SigningKeyService keys, IdentityServerOptions o
         };
         if (actor is not null)
             claims[JwtClaims.Actor] = actor;
+
+        // Merge caller-supplied claims (e.g. from IUserClaimsProvider). Reserved claims the server
+        // controls are ignored; claims sharing a type are emitted as a JSON array (e.g. roles).
+        if (extraClaims is not null)
+            foreach (var group in extraClaims.GroupBy(c => c.Type))
+            {
+                if (ReservedClaims.Contains(group.Key))
+                    continue;
+                var values = group.Select(c => c.Value).ToArray();
+                claims[group.Key] = values.Length == 1 ? values[0] : values;
+            }
 
         var descriptor = new SecurityTokenDescriptor
         {

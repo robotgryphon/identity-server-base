@@ -5,29 +5,11 @@ public static class GrantTypes
 {
     public const string ClientCredentials = "client_credentials";
     public const string TokenExchange = "urn:ietf:params:oauth:grant-type:token-exchange";
-    public const string AuthorizationCode = "authorization_code";
-    public const string RefreshToken = "refresh_token";
 
-    /// <summary>Grant types this server can issue tokens for.</summary>
+    /// <summary>Grant types this server can issue tokens for. Service-to-service only — there is
+    /// no interactive user login, so no authorization_code / refresh_token.</summary>
     public static readonly IReadOnlySet<string> Supported =
-        new HashSet<string> { ClientCredentials, TokenExchange, AuthorizationCode, RefreshToken };
-}
-
-public static class ResponseTypes
-{
-    public const string Code = "code";
-}
-
-/// <summary>PKCE code-challenge methods (RFC 7636). "plain" is intentionally not supported.</summary>
-public static class PkceMethods
-{
-    public const string S256 = "S256";
-}
-
-public static class ScopeNames
-{
-    /// <summary>Requests a refresh token (RFC 6749 / OIDC offline_access).</summary>
-    public const string OfflineAccess = "offline_access";
+        new HashSet<string> { ClientCredentials, TokenExchange };
 }
 
 public static class TokenTypes
@@ -75,10 +57,4 @@ public static class AdminApi
 public static class Policies
 {
     public const string ResourceApi = "ResourceApi";
-}
-
-public static class AuthSchemes
-{
-    /// <summary>Cookie scheme for the interactive login session backing /connect/authorize.</summary>
-    public const string InteractiveCookie = "idsrv.session";
 }

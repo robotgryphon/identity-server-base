@@ -22,81 +22,6 @@ namespace IdentityServer.Infrastructure.Data.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("IdentityServer.Domain.AuthorizationCode", b =>
-                {
-                    b.Property<string>("CodeHash")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("Audience")
-                        .HasMaxLength(400)
-                        .HasColumnType("nvarchar(400)");
-
-                    b.Property<string>("ClientId")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<string>("CodeChallenge")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<string>("CodeChallengeMethod")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.Property<bool>("Consumed")
-                        .HasColumnType("bit");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateTimeOffset>("ExpiresAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<string>("RedirectUri")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("nvarchar(2000)");
-
-                    b.Property<string>("SubjectId")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.HasKey("CodeHash");
-
-                    b.ToTable("AuthorizationCodes");
-                });
-
-            modelBuilder.Entity("IdentityServer.Domain.AuthorizationCodeScope", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("CodeHash")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("Value")
-                        .IsRequired()
-                        .HasMaxLength(400)
-                        .HasColumnType("nvarchar(400)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CodeHash", "Value")
-                        .IsUnique();
-
-                    b.ToTable("AuthorizationCodeScope");
-                });
-
             modelBuilder.Entity("IdentityServer.Domain.Client", b =>
                 {
                     b.Property<string>("ClientId")
@@ -112,12 +37,6 @@ namespace IdentityServer.Infrastructure.Data.Migrations
                         .HasColumnType("nvarchar(200)");
 
                     b.Property<bool>("Enabled")
-                        .HasColumnType("bit");
-
-                    b.Property<bool>("RequireClientSecret")
-                        .HasColumnType("bit");
-
-                    b.Property<bool>("RequirePkce")
                         .HasColumnType("bit");
 
                     b.HasKey("ClientId");
@@ -175,32 +94,6 @@ namespace IdentityServer.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("ClientGrantType");
-                });
-
-            modelBuilder.Entity("IdentityServer.Domain.ClientRedirectUri", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("ClientId")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<string>("Value")
-                        .IsRequired()
-                        .HasMaxLength(400)
-                        .HasColumnType("nvarchar(400)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ClientId", "Value")
-                        .IsUnique();
-
-                    b.ToTable("ClientRedirectUri");
                 });
 
             modelBuilder.Entity("IdentityServer.Domain.ClientScope", b =>
@@ -264,68 +157,6 @@ namespace IdentityServer.Infrastructure.Data.Migrations
                     b.ToTable("ClientSecrets");
                 });
 
-            modelBuilder.Entity("IdentityServer.Domain.RefreshToken", b =>
-                {
-                    b.Property<string>("TokenHash")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("Audience")
-                        .HasMaxLength(400)
-                        .HasColumnType("nvarchar(400)");
-
-                    b.Property<string>("ClientId")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<DateTimeOffset?>("ConsumedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateTimeOffset>("ExpiresAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<string>("SubjectId")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.HasKey("TokenHash");
-
-                    b.HasIndex("SubjectId");
-
-                    b.ToTable("RefreshTokens");
-                });
-
-            modelBuilder.Entity("IdentityServer.Domain.RefreshTokenScope", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("TokenHash")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("Value")
-                        .IsRequired()
-                        .HasMaxLength(400)
-                        .HasColumnType("nvarchar(400)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TokenHash", "Value")
-                        .IsUnique();
-
-                    b.ToTable("RefreshTokenScope");
-                });
-
             modelBuilder.Entity("IdentityServer.Domain.SigningKey", b =>
                 {
                     b.Property<string>("Kid")
@@ -356,47 +187,6 @@ namespace IdentityServer.Infrastructure.Data.Migrations
                     b.ToTable("SigningKeys");
                 });
 
-            modelBuilder.Entity("IdentityServer.Domain.User", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("DisplayName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<bool>("Enabled")
-                        .HasColumnType("bit");
-
-                    b.Property<string>("PasswordHash")
-                        .IsRequired()
-                        .HasMaxLength(400)
-                        .HasColumnType("nvarchar(400)");
-
-                    b.Property<string>("Username")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Username")
-                        .IsUnique();
-
-                    b.ToTable("Users");
-                });
-
-            modelBuilder.Entity("IdentityServer.Domain.AuthorizationCodeScope", b =>
-                {
-                    b.HasOne("IdentityServer.Domain.AuthorizationCode", null)
-                        .WithMany("ScopeEntries")
-                        .HasForeignKey("CodeHash")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("IdentityServer.Domain.ClientAudience", b =>
                 {
                     b.HasOne("IdentityServer.Domain.Client", null)
@@ -410,15 +200,6 @@ namespace IdentityServer.Infrastructure.Data.Migrations
                 {
                     b.HasOne("IdentityServer.Domain.Client", null)
                         .WithMany("GrantTypes")
-                        .HasForeignKey("ClientId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("IdentityServer.Domain.ClientRedirectUri", b =>
-                {
-                    b.HasOne("IdentityServer.Domain.Client", null)
-                        .WithMany("RedirectUriEntries")
                         .HasForeignKey("ClientId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -444,36 +225,15 @@ namespace IdentityServer.Infrastructure.Data.Migrations
                     b.Navigation("Client");
                 });
 
-            modelBuilder.Entity("IdentityServer.Domain.RefreshTokenScope", b =>
-                {
-                    b.HasOne("IdentityServer.Domain.RefreshToken", null)
-                        .WithMany("ScopeEntries")
-                        .HasForeignKey("TokenHash")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("IdentityServer.Domain.AuthorizationCode", b =>
-                {
-                    b.Navigation("ScopeEntries");
-                });
-
             modelBuilder.Entity("IdentityServer.Domain.Client", b =>
                 {
                     b.Navigation("Audiences");
 
                     b.Navigation("GrantTypes");
 
-                    b.Navigation("RedirectUriEntries");
-
                     b.Navigation("Scopes");
 
                     b.Navigation("Secrets");
-                });
-
-            modelBuilder.Entity("IdentityServer.Domain.RefreshToken", b =>
-                {
-                    b.Navigation("ScopeEntries");
                 });
 #pragma warning restore 612, 618
         }

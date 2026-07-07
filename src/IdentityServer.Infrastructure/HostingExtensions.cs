@@ -1,7 +1,9 @@
 using IdentityServer;
 using IdentityServer.Admin;
 using IdentityServer.Data;
+using IdentityServer.Infrastructure.Users;
 using IdentityServer.Services;
+using IdentityServer.Users;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -43,9 +45,11 @@ public static class IdentityInfrastructureExtensions
         builder.Services.AddScoped<TokenService>();
         builder.Services.AddScoped<ClientAuthenticator>();
         builder.Services.AddScoped<ClientAdminService>();
-        builder.Services.AddScoped<UserStore>();
-        builder.Services.AddScoped<AuthorizationCodeService>();
-        builder.Services.AddScoped<RefreshTokenService>();
+
+        // Token claims come from a swappable provider — the server owns no user store. This is a
+        // no-op default; register your own after AddIdentityInfrastructure() to enrich tokens
+        // (a later registration of the same interface wins).
+        builder.Services.AddScoped<IUserClaimsProvider, NullUserClaimsProvider>();
 
         return builder;
     }

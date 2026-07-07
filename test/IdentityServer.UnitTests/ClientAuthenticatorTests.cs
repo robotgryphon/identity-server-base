@@ -8,8 +8,7 @@ namespace IdentityServer.UnitTests;
 
 public class ClientAuthenticatorTests
 {
-    private static async Task SeedClientAsync(
-        TestDatabase db, string id, string secret, bool requireSecret = true)
+    private static async Task SeedClientAsync(TestDatabase db, string id, string secret)
     {
         await using var ctx = db.NewContext();
         var client = new Client
@@ -17,10 +16,7 @@ public class ClientAuthenticatorTests
             ClientId = id,
             DisplayName = id,
             Enabled = true,
-            RequireClientSecret = requireSecret,
-            Secrets = requireSecret
-                ? [new ClientSecret { ClientId = id, Hash = SecretHasher.Hash(secret), CreatedAt = default }]
-                : [],
+            Secrets = [new ClientSecret { ClientId = id, Hash = SecretHasher.Hash(secret), CreatedAt = default }],
         };
         client.ReplaceGrantTypes([GrantTypes.ClientCredentials]);
         ctx.Clients.Add(client);
@@ -63,32 +59,5 @@ public class ClientAuthenticatorTests
 
         Assert.False(result.Succeeded);
         Assert.Equal(OAuthErrors.InvalidClient, result.Error);
-    }
-
-    [Fact]
-    public async Task ResolveForCodeFlow_allows_a_public_client_without_a_secret()
-    {
-        await using var db = await TestDatabase.CreateAsync();
-        await SeedClientAsync(db, "spa", secret: "", requireSecret: false);
-        var auth = new ClientAuthenticator(db.NewContext(), TimeProvider.System);
-        var (request, form) = FormPost(("client_id", "spa"));
-
-        var result = await auth.ResolveForCodeFlowAsync(request, form);
-
-        Assert.True(result.Succeeded);
-        Assert.Equal("spa", result.Client!.ClientId);
-    }
-
-    [Fact]
-    public async Task ResolveForCodeFlow_still_requires_a_secret_for_confidential_clients()
-    {
-        await using var db = await TestDatabase.CreateAsync();
-        await SeedClientAsync(db, "svc", "s3cr3t");
-        var auth = new ClientAuthenticator(db.NewContext(), TimeProvider.System);
-        var (request, form) = FormPost(("client_id", "svc")); // no secret presented
-
-        var result = await auth.ResolveForCodeFlowAsync(request, form);
-
-        Assert.False(result.Succeeded);
     }
 }
