@@ -6,8 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace IdentityServer.Data;
 
 /// <summary>
-/// Applies migrations, ensures a signing key exists, and seeds a demo client so the server
-/// is usable immediately. Safe to run on every startup — it is idempotent.
+/// Ensures the schema exists, a signing key exists, and a set of demo principals is present so
+/// the server is usable immediately. Safe to run on every startup — it is idempotent.
 /// </summary>
 public static class DbSeeder
 {
@@ -35,31 +35,28 @@ public static class DbSeeder
         var db = sp.GetRequiredService<IdentityDbContext>();
         var clock = sp.GetRequiredService<TimeProvider>();
 
-        await db.Database.MigrateAsync(ct);
+        // SQL Server (production) uses versioned migrations; other providers (SQLite in tests)
+        // build the schema straight from the model.
+        if (db.Database.ProviderName == "Microsoft.EntityFrameworkCore.SqlServer")
+            await db.Database.MigrateAsync(ct);
+        else
+            await db.Database.EnsureCreatedAsync(ct);
 
         await sp.GetRequiredService<SigningKeyService>().EnsureActiveKeyAsync(ct);
 
         if (!await db.Clients.AnyAsync(c => c.ClientId == DemoClientId, ct))
         {
-            db.Clients.Add(new Client
+            var orders = new Client
             {
                 ClientId = DemoClientId,
                 DisplayName = "Orders Service (demo)",
                 Enabled = true,
-                AllowedGrantTypes = [GrantTypes.ClientCredentials, GrantTypes.TokenExchange],
-                AllowedScopes = ["orders.read", "orders.write"],
-                AllowedAudiences = [DemoAudience, DownstreamAudience],
-                Secrets =
-                [
-                    new ClientSecret
-                    {
-                        ClientId = DemoClientId,
-                        Hash = SecretHasher.Hash(DemoClientSecret),
-                        Description = "Seeded demo secret",
-                        CreatedAt = clock.GetUtcNow(),
-                    },
-                ],
-            });
+                Secrets = [Secret(DemoClientId, DemoClientSecret, clock)],
+            };
+            orders.ReplaceGrantTypes([GrantTypes.ClientCredentials, GrantTypes.TokenExchange]);
+            orders.ReplaceScopes(["orders.read", "orders.write"]);
+            orders.ReplaceAudiences([DemoAudience, DownstreamAudience]);
+            db.Clients.Add(orders);
             await db.SaveChangesAsync(ct);
         }
 
@@ -67,43 +64,36 @@ public static class DbSeeder
         // scoped identity.admin for the admin API. Rotate/replace this in any real deployment.
         if (!await db.Clients.AnyAsync(c => c.ClientId == AdminClientId, ct))
         {
-            db.Clients.Add(new Client
+            var admin = new Client
             {
                 ClientId = AdminClientId,
                 DisplayName = "Admin Console (bootstrap)",
                 Enabled = true,
-                AllowedGrantTypes = [GrantTypes.ClientCredentials],
-                AllowedScopes = [AdminApi.Scope],
-                AllowedAudiences = [AdminApi.Audience],
-                Secrets =
-                [
-                    new ClientSecret
-                    {
-                        ClientId = AdminClientId,
-                        Hash = SecretHasher.Hash(AdminClientSecret),
-                        Description = "Seeded admin secret",
-                        CreatedAt = clock.GetUtcNow(),
-                    },
-                ],
-            });
+                Secrets = [Secret(AdminClientId, AdminClientSecret, clock)],
+            };
+            admin.ReplaceGrantTypes([GrantTypes.ClientCredentials]);
+            admin.ReplaceScopes([AdminApi.Scope]);
+            admin.ReplaceAudiences([AdminApi.Audience]);
+            db.Clients.Add(admin);
             await db.SaveChangesAsync(ct);
         }
 
         // Public SPA/web client for the authorization code flow (PKCE, no secret).
         if (!await db.Clients.AnyAsync(c => c.ClientId == WebClientId, ct))
         {
-            db.Clients.Add(new Client
+            var web = new Client
             {
                 ClientId = WebClientId,
                 DisplayName = "Web Portal (demo)",
                 Enabled = true,
                 RequireClientSecret = false,
                 RequirePkce = true,
-                AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken],
-                AllowedScopes = ["orders.read", "orders.write"],
-                AllowedAudiences = [DemoAudience],
-                RedirectUris = [WebRedirectUri],
-            });
+            };
+            web.ReplaceGrantTypes([GrantTypes.AuthorizationCode, GrantTypes.RefreshToken]);
+            web.ReplaceScopes(["orders.read", "orders.write"]);
+            web.ReplaceAudiences([DemoAudience]);
+            web.ReplaceRedirectUris([WebRedirectUri]);
+            db.Clients.Add(web);
             await db.SaveChangesAsync(ct);
         }
 
@@ -121,4 +111,12 @@ public static class DbSeeder
             await db.SaveChangesAsync(ct);
         }
     }
+
+    private static ClientSecret Secret(string clientId, string secret, TimeProvider clock) => new()
+    {
+        ClientId = clientId,
+        Hash = SecretHasher.Hash(secret),
+        Description = "Seeded secret",
+        CreatedAt = clock.GetUtcNow(),
+    };
 }

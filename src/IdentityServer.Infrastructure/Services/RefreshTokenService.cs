@@ -14,16 +14,17 @@ public sealed class RefreshTokenService(
     {
         var token = TokenHashing.NewOpaqueToken();
         var now = clock.GetUtcNow();
-        db.RefreshTokens.Add(new RefreshToken
+        var entity = new RefreshToken
         {
             TokenHash = TokenHashing.Sha256Base64Url(token),
             ClientId = clientId,
             SubjectId = subjectId,
-            Scopes = scopes.ToList(),
             Audience = audience,
             CreatedAt = now,
             ExpiresAt = now.AddSeconds(options.RefreshTokenLifetimeSeconds),
-        });
+        };
+        entity.SetScopes(scopes);
+        db.RefreshTokens.Add(entity);
         await db.SaveChangesAsync(ct);
         return token;
     }

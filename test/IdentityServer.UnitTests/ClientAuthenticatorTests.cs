@@ -12,17 +12,18 @@ public class ClientAuthenticatorTests
         TestDatabase db, string id, string secret, bool requireSecret = true)
     {
         await using var ctx = db.NewContext();
-        ctx.Clients.Add(new Client
+        var client = new Client
         {
             ClientId = id,
             DisplayName = id,
             Enabled = true,
             RequireClientSecret = requireSecret,
-            AllowedGrantTypes = [GrantTypes.ClientCredentials],
             Secrets = requireSecret
                 ? [new ClientSecret { ClientId = id, Hash = SecretHasher.Hash(secret), CreatedAt = default }]
                 : [],
-        });
+        };
+        client.ReplaceGrantTypes([GrantTypes.ClientCredentials]);
+        ctx.Clients.Add(client);
         await ctx.SaveChangesAsync();
     }
 

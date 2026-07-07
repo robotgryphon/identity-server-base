@@ -24,8 +24,18 @@ public sealed class IdentityAppFactory : WebApplicationFactory<Program>
 
         builder.ConfigureTestServices(services =>
         {
-            services.RemoveAll<DbContextOptions<IdentityDbContext>>();
-            services.RemoveAll<IdentityDbContext>();
+            // Remove every registration tied to the app's SQL Server DbContext (options, the
+            // context, and the EF Core 9+ IDbContextOptionsConfiguration that applies UseSqlServer)
+            // so re-adding with SQLite doesn't leave two providers registered.
+            var remove = services.Where(d =>
+                d.ServiceType == typeof(IdentityDbContext) ||
+                d.ServiceType == typeof(DbContextOptions<IdentityDbContext>) ||
+                d.ServiceType == typeof(DbContextOptions) ||
+                (d.ServiceType.FullName?.Contains("IDbContextOptionsConfiguration") == true &&
+                 d.ServiceType.GenericTypeArguments.Contains(typeof(IdentityDbContext)))).ToList();
+            foreach (var d in remove)
+                services.Remove(d);
+
             services.AddDbContext<IdentityDbContext>(o => o.UseSqlite($"Data Source={_dbPath}"));
         });
     }

@@ -33,9 +33,11 @@ public static class IdentityInfrastructureExtensions
         builder.Services.AddSingleton(options);
         builder.Services.TryAddSingleton(TimeProvider.System);
 
+        // SQL Server. The AppHost injects the real connection string as "identitydb" (pointing at
+        // its container); the localhost fallback is only for running a host standalone.
         builder.Services.AddDbContext<IdentityDbContext>(o =>
-            o.UseSqlite(builder.Configuration.GetConnectionString("Identity")
-                        ?? "Data Source=identityserver.db"));
+            o.UseSqlServer(builder.Configuration.GetConnectionString("identitydb")
+                ?? "Server=localhost,1433;Database=identity;User Id=sa;Password=Your_password123;TrustServerCertificate=true"));
 
         builder.Services.AddScoped<SigningKeyService>();
         builder.Services.AddScoped<TokenService>();

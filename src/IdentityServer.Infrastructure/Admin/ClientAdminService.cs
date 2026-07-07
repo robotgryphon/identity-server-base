@@ -55,14 +55,14 @@ public sealed class ClientAdminService(IdentityDbContext db, TimeProvider clock)
             ClientId = clientId,
             DisplayName = req.DisplayName.Trim(),
             Enabled = true,
-            AllowedGrantTypes = Clean(req.AllowedGrantTypes),
-            AllowedScopes = Clean(req.AllowedScopes),
-            AllowedAudiences = Clean(req.AllowedAudiences),
-            RedirectUris = Clean(req.RedirectUris),
             RequireClientSecret = req.RequireClientSecret,
             RequirePkce = req.RequirePkce,
             AccessTokenLifetimeSeconds = req.AccessTokenLifetimeSeconds,
         };
+        client.ReplaceGrantTypes(Clean(req.AllowedGrantTypes));
+        client.ReplaceScopes(Clean(req.AllowedScopes));
+        client.ReplaceAudiences(Clean(req.AllowedAudiences));
+        client.ReplaceRedirectUris(Clean(req.RedirectUris));
 
         // Public clients don't get a secret even if GenerateSecret defaulted to true.
         string? plaintext = null;
@@ -98,7 +98,7 @@ public sealed class ClientAdminService(IdentityDbContext db, TimeProvider clock)
             if (invalid.Length > 0)
                 return AdminResult<ClientDetail>.Invalid(
                     $"Unsupported grant type(s): {string.Join(", ", invalid)}.");
-            client.AllowedGrantTypes = Clean(grants);
+            client.ReplaceGrantTypes(Clean(grants));
         }
 
         if (req.DisplayName is { } name)
@@ -108,9 +108,9 @@ public sealed class ClientAdminService(IdentityDbContext db, TimeProvider clock)
             client.DisplayName = name.Trim();
         }
         if (req.Enabled is { } enabled) client.Enabled = enabled;
-        if (req.AllowedScopes is { } scopes) client.AllowedScopes = Clean(scopes);
-        if (req.AllowedAudiences is { } audiences) client.AllowedAudiences = Clean(audiences);
-        if (req.RedirectUris is { } redirects) client.RedirectUris = Clean(redirects);
+        if (req.AllowedScopes is { } scopes) client.ReplaceScopes(Clean(scopes));
+        if (req.AllowedAudiences is { } audiences) client.ReplaceAudiences(Clean(audiences));
+        if (req.RedirectUris is { } redirects) client.ReplaceRedirectUris(Clean(redirects));
         if (req.RequireClientSecret is { } requireSecret) client.RequireClientSecret = requireSecret;
         if (req.RequirePkce is { } requirePkce) client.RequirePkce = requirePkce;
         if (req.AccessTokenLifetimeSeconds is { } lifetime)
@@ -203,7 +203,8 @@ public sealed class ClientAdminService(IdentityDbContext db, TimeProvider clock)
 
     private static ClientDetail ToDetail(Client c, DateTimeOffset now) => new(
         c.ClientId, c.DisplayName, c.Enabled,
-        c.AllowedGrantTypes, c.AllowedScopes, c.AllowedAudiences, c.RedirectUris,
+        c.AllowedGrantTypes.ToList(), c.AllowedScopes.ToList(),
+        c.AllowedAudiences.ToList(), c.RedirectUris.ToList(),
         c.RequireClientSecret, c.RequirePkce,
         c.AccessTokenLifetimeSeconds,
         c.Secrets.Select(s => new SecretInfo(

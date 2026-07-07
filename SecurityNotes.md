@@ -5,11 +5,9 @@ stays readable. Address these before deploying into your secure environment.
 
 ## Topology (identity host + admin host + shared store)
 
-- **The two hosts share one database.** The identity server and the admin API are separate
-  deployables but read/write the same store. With **SQLite** that means two OS processes writing
-  one file — workable for dev (WAL), but move to **PostgreSQL** for any real deployment; it also
-  removes the relative-path footgun (each host defaults the SQLite file to its own directory, so
-  they only truly share data when pointed at one absolute path / server).
+- **The two hosts share one database** (SQL Server). Both read the `identitydb` connection string;
+  the AppHost runs SQL Server as a container and injects that string into both. In production point
+  them at a managed SQL Server instance. Tests run on SQLite — the model is provider-agnostic.
 - **Schema ownership.** The identity host owns migrations + seeding; the admin host is a stateless
   consumer and does not migrate. In production, provision the schema with a dedicated migration
   job (not at app startup) and gate both hosts on it. The AppHost's `WaitFor(identity)` only
@@ -95,10 +93,11 @@ stays readable. Address these before deploying into your secure environment.
 - **TLS everywhere.** Serve only over HTTPS; the token endpoint transmits client secrets.
 - **Rate-limit `/connect/token`** and log auth failures — it is the brute-force surface for
   client secrets. `AddRateLimiter` with a per-client partition is a good fit.
-- **DB provider.** SQLite is the dev default and pulls a native lib flagged with a known CVE
-  (`SQLitePCLRaw.lib.e_sqlite3` — GHSA-2m69-gcr7-jv3q). Switch `UseSqlite` to Npgsql/SQL Server
-  for production; it's a one-line change in `Program.cs`. Note `DateTimeOffset` columns can't be
-  ordered server-side under SQLite (worked around in `SigningKeyService`).
+- **DB provider.** The app runs on **SQL Server** (migrations live in `Infrastructure/Data/Migrations`,
+  applied at startup by the identity host, or as a deploy step in production). The schema is fully
+  denormalized to primitive columns — no JSON: each client's grant types / scopes / audiences /
+  redirect URIs and each token's scopes are child tables of `(FK, Value)` rows. Use a strong SA
+  password / managed identity and TLS to the database, not the demo container password.
 - **Secret storage.** Client secrets are PBKDF2-HMAC-SHA256 (210k iterations, per-hash salt,
   constant-time verify). Rotate the seeded demo secret and raise iterations over time as needed.
 - **Clock skew** for subject-token validation defaults to 30s; tune via `IdentityServer:ClockSkewSeconds`.

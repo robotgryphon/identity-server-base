@@ -16,19 +16,20 @@ public sealed class AuthorizationCodeService(
     {
         var code = TokenHashing.NewOpaqueToken();
         var now = clock.GetUtcNow();
-        db.AuthorizationCodes.Add(new AuthorizationCode
+        var entity = new AuthorizationCode
         {
             CodeHash = TokenHashing.Sha256Base64Url(code),
             ClientId = clientId,
             SubjectId = subjectId,
             RedirectUri = redirectUri,
-            Scopes = scopes.ToList(),
             Audience = audience,
             CodeChallenge = codeChallenge,
             CodeChallengeMethod = codeChallengeMethod,
             CreatedAt = now,
             ExpiresAt = now.AddSeconds(options.AuthorizationCodeLifetimeSeconds),
-        });
+        };
+        entity.SetScopes(scopes);
+        db.AuthorizationCodes.Add(entity);
         await db.SaveChangesAsync(ct);
         return code;
     }

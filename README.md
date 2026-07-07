@@ -54,30 +54,31 @@ export DOTNET_ROOT="$HOME/.dotnet"
 export PATH="$HOME/.dotnet:$HOME/.dotnet/tools:$PATH"
 ```
 
-**Via the Aspire AppHost** (recommended — starts both hosts + dashboard/telemetry/health):
+The store is **SQL Server**. The AppHost runs it as a Docker container (so Docker must be
+running) and injects its connection string into both hosts.
+
+**Via the Aspire AppHost** (recommended — starts SQL Server + both hosts + dashboard/telemetry):
 
 ```bash
 dotnet run --project src/IdentityServer.AppHost
-# Dashboard prints a login URL; both "identity" and "identity-admin" are listed with their URLs.
-# The AppHost injects a shared SQLite connection string into both, and starts the admin host
-# only after the identity host is healthy (so the schema + signing keys exist).
+# Dashboard prints a login URL; "sql", "identity", and "identity-admin" are listed with status.
+# The AppHost starts the SQL Server container, injects its connection string ("identitydb") into
+# both hosts, and starts the admin host only after the identity host is healthy (schema + keys).
 # Headless? add:  ASPIRE_ALLOW_UNSECURED_TRANSPORT=true  and  --launch-profile http
 ```
 
-**Standalone** — run either host on its own:
+**Standalone** — run either host against your own SQL Server (both read the `identitydb`
+connection string; the identity host owns migrations + seeding):
 
 ```bash
-# Identity server (owns migrations + seeding):
-dotnet run --project src/IdentityServer --urls http://localhost:5080
-
-# Admin API — point it at the SAME database as the identity server:
-ConnectionStrings__Identity="Data Source=/abs/path/identity.db" \
-  dotnet run --project src/IdentityServer.Admin --urls http://localhost:5081
+CS="Server=localhost,1433;Database=identity;User Id=sa;Password=Your_password123;TrustServerCertificate=true"
+ConnectionStrings__identitydb="$CS" dotnet run --project src/IdentityServer       --urls http://localhost:5080
+ConnectionStrings__identitydb="$CS" dotnet run --project src/IdentityServer.Admin --urls http://localhost:5081
 ```
 
-> Both hosts default to `Data Source=identityserver.db` **relative to their own directory**, so
-> to share data standalone you must point them at the same absolute path (the AppHost does this
-> for you). Two processes on one SQLite file is fine for dev; use PostgreSQL in production.
+> The schema contains no JSON columns: each client's grant types, scopes, audiences, and redirect
+> URIs (and each token's scopes) are stored as primitive rows in dedicated child tables. See
+> [README-DATA.md](README-DATA.md) for the ER diagram and table notes.
 
 On first start it applies EF migrations, generates a signing key, and seeds a demo client:
 
@@ -232,8 +233,8 @@ src/
     Program.cs                     Resource server over the shared store — no migrate/seed
     ClientAdminEndpoints.cs        /admin/clients HTTP layer
 test/
-  IdentityServer.UnitTests/        Service-level tests (xUnit, in-memory SQLite)
-  IdentityServer.IntegrationTests/ Auth-flow tests (WebApplicationFactory over the real host)
+  IdentityServer.UnitTests/        Service-level tests (xUnit, in-memory SQLite via EnsureCreated)
+  IdentityServer.IntegrationTests/ Auth-flow tests (WebApplicationFactory, SQLite-backed)
 samples/                           Standalone HttpClient consumers (no project references)
   ClientCredentialsSample/         Service-to-service auth -> protected call
   OnBehalfOfSample/                Token exchange (OBO) -> protected call
@@ -251,20 +252,22 @@ dotnet test test/IdentityServer.UnitTests        # services only
 dotnet test test/IdentityServer.IntegrationTests # auth flows only
 ```
 
-- **Unit tests** cover the Infrastructure services against a migrated in-memory SQLite database
+Tests run on **SQLite** (fast, no container needed): the domain model is provider-agnostic, so
+`EnsureCreated` builds the same denormalized schema SQL Server gets from migrations.
+
+- **Unit tests** cover the Infrastructure services against an in-memory SQLite database
   (`SecretHasher`, `PkceValidator`, `TokenHashing`, `SigningKeyService`, `TokenService`,
   `AuthorizationCodeService`, `RefreshTokenService`, `UserStore`, `ClientAuthenticator`,
   `ClientAdminService`) — including key rotation, code single-use, refresh reuse-detection,
   and token issue/validate round-trips.
 - **Integration tests** boot the real identity host with `WebApplicationFactory` against a
-  throwaway SQLite file (so migrations + seeding run as in production) and drive the flows over
-  HTTP: discovery/JWKS, `client_credentials` (+ wrong secret / bad scope), the full
-  authorization-code + PKCE login → code → token, refresh rotation with reuse rejection,
-  token exchange (OBO), and the protected resource server.
+  throwaway SQLite database and drive the flows over HTTP: discovery/JWKS, `client_credentials`
+  (+ wrong secret / bad scope), the full authorization-code + PKCE login → code → token, refresh
+  rotation with reuse rejection, token exchange (OBO), and the protected resource server.
 
 ## Before production
 
 See [SecurityNotes.md](SecurityNotes.md). The short list: pin a fixed `Issuer`, encrypt the
-signing-key column at rest (or move to KMS/HSM), move the shared store to **PostgreSQL** (two
-processes on one SQLite file is a dev-only convenience), serve over TLS, and enforce startup
-ordering / schema provisioning for the admin host in your deployment.
+signing-key column at rest (or move to KMS/HSM), run migrations as a deploy step (not at app
+startup) against your managed SQL Server, serve over TLS, and enforce startup ordering / schema
+provisioning for the admin host in your deployment.

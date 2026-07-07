@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace IdentityServer.Domain;
 
 /// <summary>
@@ -13,7 +15,18 @@ public sealed class AuthorizationCode
     public string ClientId { get; set; } = default!;
     public string SubjectId { get; set; } = default!;
     public string RedirectUri { get; set; } = default!;
-    public List<string> Scopes { get; set; } = new();
+
+    /// <summary>Granted scopes, stored as primitive child rows (one per scope).</summary>
+    public ICollection<AuthorizationCodeScope> ScopeEntries { get; set; } = new List<AuthorizationCodeScope>();
+
+    [NotMapped] public IReadOnlyList<string> Scopes => ScopeEntries.Select(x => x.Value).ToList();
+
+    public void SetScopes(IEnumerable<string> values)
+    {
+        ScopeEntries.Clear();
+        foreach (var value in values.Distinct())
+            ScopeEntries.Add(new AuthorizationCodeScope { Value = value });
+    }
 
     /// <summary>Resolved target audience for the access token minted on redemption.</summary>
     public string? Audience { get; set; }
@@ -27,4 +40,11 @@ public sealed class AuthorizationCode
 
     /// <summary>Set once the code has been redeemed; a second redemption must be refused.</summary>
     public bool Consumed { get; set; }
+}
+
+public sealed class AuthorizationCodeScope
+{
+    public int Id { get; set; }
+    public string CodeHash { get; set; } = default!;
+    public string Value { get; set; } = default!;
 }

@@ -22,7 +22,9 @@ public sealed class TestDatabase : IAsyncDisposable
         await connection.OpenAsync();
         var db = new TestDatabase(connection);
         await using var ctx = db.NewContext();
-        await ctx.Database.MigrateAsync();
+        // Build the schema straight from the model. Migrations are SQL Server-specific; the model
+        // itself is provider-agnostic, so EnsureCreated gives SQLite the same (denormalized) tables.
+        await ctx.Database.EnsureCreatedAsync();
         return db;
     }
 
