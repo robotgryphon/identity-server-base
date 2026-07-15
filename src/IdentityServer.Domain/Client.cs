@@ -18,6 +18,13 @@ public sealed class Client
     /// <summary>Per-client override of the access-token lifetime, in seconds.</summary>
     public int? AccessTokenLifetimeSeconds { get; set; }
 
+    /// <summary>
+    /// Whether this client may mint tokens on behalf of a user via token-exchange with a
+    /// <c>user-key</c> subject token. This is an impersonation capability — grant it only to a
+    /// small set of highly-trusted clients.
+    /// </summary>
+    public bool AllowUserImpersonation { get; set; }
+
     // --- Mapped child collections (one primitive value per row) ---------------------------
     public ICollection<ClientGrantType> GrantTypes { get; set; } = new List<ClientGrantType>();
     public ICollection<ClientScope> Scopes { get; set; } = new List<ClientScope>();

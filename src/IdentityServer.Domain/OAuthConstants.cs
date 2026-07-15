@@ -17,6 +17,12 @@ public static class TokenTypes
     // RFC 8693 §3 token type identifiers.
     public const string AccessToken = "urn:ietf:params:oauth:token-type:access_token";
     public const string Jwt = "urn:ietf:params:oauth:token-type:jwt";
+
+    /// <summary>
+    /// Custom subject_token_type for the trusted-client user-exchange flow: the subject_token is a
+    /// bare user key (not a token) resolved to a subject via <see cref="Users.IUserValidator"/>.
+    /// </summary>
+    public const string UserKey = "urn:identityserver:params:oauth:token-type:user-key";
 }
 
 public static class OAuthErrors

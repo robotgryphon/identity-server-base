@@ -46,9 +46,12 @@ public static class IdentityInfrastructureExtensions
         builder.Services.AddScoped<ClientAuthenticator>();
         builder.Services.AddScoped<ClientAdminService>();
 
-        // Token claims come from a swappable provider — the server owns no user store. This is a
-        // no-op default; register your own after AddIdentityInfrastructure() to enrich tokens
-        // (a later registration of the same interface wins).
+        // User identity is reached through swappable seams — the server owns no user store. These
+        // are sample/no-op defaults; register your own after AddIdentityInfrastructure() to plug in
+        // your directory (a later registration of the same interface wins).
+        //   IUserValidator      — resolves a user key -> subject id (trusted-client user-exchange)
+        //   IUserClaimsProvider — supplies extra token claims for a subject
+        builder.Services.AddScoped<IUserValidator, DemoUserValidator>();
         builder.Services.AddScoped<IUserClaimsProvider, NullUserClaimsProvider>();
 
         return builder;

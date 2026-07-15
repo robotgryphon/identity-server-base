@@ -32,6 +32,18 @@ public class ClientAdminServiceTests
     }
 
     [Fact]
+    public async Task Create_and_update_round_trip_the_impersonation_capability()
+    {
+        await using var db = await TestDatabase.CreateAsync();
+
+        var created = await Service(db).CreateAsync(NewClient("gw") with { AllowUserImpersonation = true });
+        Assert.True(created.Value!.Client.AllowUserImpersonation);
+
+        var updated = await Service(db).UpdateAsync("gw", new UpdateClientRequest { AllowUserImpersonation = false });
+        Assert.False(updated.Value!.AllowUserImpersonation);
+    }
+
+    [Fact]
     public async Task Create_rejects_a_duplicate_client_id()
     {
         await using var db = await TestDatabase.CreateAsync();

@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace IdentityServer.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(IdentityDbContext))]
-    [Migration("20260707170030_InitialSqlServer")]
+    [Migration("20260714225125_InitialSqlServer")]
     partial class InitialSqlServer
     {
         /// <inheritdoc />
@@ -33,6 +33,9 @@ namespace IdentityServer.Infrastructure.Data.Migrations
 
                     b.Property<int?>("AccessTokenLifetimeSeconds")
                         .HasColumnType("int");
+
+                    b.Property<bool>("AllowUserImpersonation")
+                        .HasColumnType("bit");
 
                     b.Property<string>("DisplayName")
                         .IsRequired()

@@ -52,6 +52,7 @@ erDiagram
         string DisplayName "max 200"
         bool   Enabled
         int    AccessTokenLifetimeSeconds "null = server default"
+        bool   AllowUserImpersonation "may mint tokens on behalf of a user"
     }
     ClientGrantType {
         int    Id PK "identity"
@@ -111,8 +112,11 @@ A client's three string collections each live in their own table:
   `AllowedAudiences`) and are auto-included when a client loads, so callers never touch the child
   tables directly.
 - Deleting a client cascades to all three value tables and to `ClientSecrets`.
-- Scalar client settings live on `Clients` itself: `Enabled` and an optional per-client
-  `AccessTokenLifetimeSeconds`. All clients are confidential (they authenticate with a secret).
+- Scalar client settings live on `Clients` itself: `Enabled`, an optional per-client
+  `AccessTokenLifetimeSeconds`, and `AllowUserImpersonation`. All clients are confidential (they
+  authenticate with a secret). `AllowUserImpersonation` is the per-client gate for the
+  user-key token exchange — only clients with this bit set may mint a token on behalf of a user
+  (see the impersonation example in the README and the caution in `SecurityNotes.md`).
 
 ### `ClientSecrets` — rotatable, hashed credentials
 

@@ -80,11 +80,14 @@ ConnectionStrings__identitydb="$CS" dotnet run --project src/IdentityServer.Admi
 > as primitive rows in dedicated child tables. See [README-DATA.md](README-DATA.md) for the ER
 > diagram and table notes.
 
-On first start it applies EF migrations, generates a signing key, and seeds two demo clients:
+On first start it applies EF migrations, generates a signing key, and seeds three demo clients:
 
 - Service client — **client_id** `svc-orders`, **secret** `demo-secret-change-me`,
   grants `client_credentials` + `token-exchange`, scopes `orders.read`/`orders.write`,
   audiences `api://resource`, `api://billing`
+- Gateway client — **client_id** `svc-gateway`, **secret** `gateway-secret-change-me`,
+  same grants/scopes/audiences as `svc-orders` **plus** `AllowUserImpersonation` — permitted to
+  mint tokens on behalf of a user from a user key (see below)
 - Admin client — **client_id** `admin-console`, **secret** `admin-secret-change-me`,
   scope `identity.admin`, audience `identity-admin-api`
 
@@ -114,6 +117,31 @@ curl -u svc-orders:demo-secret-change-me -X POST http://localhost:5080/connect/t
   -d scope=orders.read -d resource=api://billing
 # -> access token: sub=<caller>, aud=api://billing, act={ sub: svc-orders }
 ```
+
+## Example: token on behalf of a user (trusted-client impersonation)
+
+The identity server holds no user credentials. When a **trusted** client (one flagged
+`AllowUserImpersonation`) already knows *which* user a request is for, it exchanges that user's
+opaque key for a user-scoped access token — no user password, no interactive login. This is the
+same RFC 8693 endpoint, distinguished by a custom `subject_token_type`:
+
+```bash
+curl -u svc-gateway:gateway-secret-change-me -X POST http://localhost:5080/connect/token \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  --data-urlencode "subject_token=$USER_KEY" \
+  -d subject_token_type=urn:identityserver:params:oauth:token-type:user-key \
+  -d scope=orders.read -d resource=api://resource
+# -> access token: sub=<resolved user subject>, aud=api://resource, act={ sub: svc-gateway }
+```
+
+The server resolves `subject_token` (the user key) to a subject via the swappable
+`IUserValidator` seam, and enriches the token with `IUserClaimsProvider` claims — you plug in your
+own user directory without the identity server ever storing user records. The `act` claim always
+names the vouching client, so the resulting token is auditable back to who impersonated whom.
+
+Guardrails: the client must carry `AllowUserImpersonation` (else `unauthorized_client`), and an
+unresolvable key yields `invalid_grant`. Grant this capability sparingly — see
+[SecurityNotes.md](SecurityNotes.md).
 
 ## Admin API — client registration
 

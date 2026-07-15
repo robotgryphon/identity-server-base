@@ -31,6 +31,9 @@ namespace IdentityServer.Infrastructure.Data.Migrations
                     b.Property<int?>("AccessTokenLifetimeSeconds")
                         .HasColumnType("int");
 
+                    b.Property<bool>("AllowUserImpersonation")
+                        .HasColumnType("bit");
+
                     b.Property<string>("DisplayName")
                         .IsRequired()
                         .HasMaxLength(200)

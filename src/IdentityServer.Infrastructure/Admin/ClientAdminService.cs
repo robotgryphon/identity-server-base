@@ -56,6 +56,7 @@ public sealed class ClientAdminService(IdentityDbContext db, TimeProvider clock)
             DisplayName = req.DisplayName.Trim(),
             Enabled = true,
             AccessTokenLifetimeSeconds = req.AccessTokenLifetimeSeconds,
+            AllowUserImpersonation = req.AllowUserImpersonation,
         };
         client.ReplaceGrantTypes(Clean(req.AllowedGrantTypes));
         client.ReplaceScopes(Clean(req.AllowedScopes));
@@ -108,6 +109,7 @@ public sealed class ClientAdminService(IdentityDbContext db, TimeProvider clock)
         if (req.AllowedAudiences is { } audiences) client.ReplaceAudiences(Clean(audiences));
         if (req.AccessTokenLifetimeSeconds is { } lifetime)
             client.AccessTokenLifetimeSeconds = lifetime;
+        if (req.AllowUserImpersonation is { } impersonate) client.AllowUserImpersonation = impersonate;
 
         await db.SaveChangesAsync(ct);
         return AdminResult<ClientDetail>.Ok(ToDetail(client, clock.GetUtcNow()));
@@ -197,7 +199,7 @@ public sealed class ClientAdminService(IdentityDbContext db, TimeProvider clock)
     private static ClientDetail ToDetail(Client c, DateTimeOffset now) => new(
         c.ClientId, c.DisplayName, c.Enabled,
         c.AllowedGrantTypes.ToList(), c.AllowedScopes.ToList(), c.AllowedAudiences.ToList(),
-        c.AccessTokenLifetimeSeconds,
+        c.AccessTokenLifetimeSeconds, c.AllowUserImpersonation,
         c.Secrets.Select(s => new SecretInfo(
                 s.Id, s.Description, s.CreatedAt, s.ExpiresAt, s.IsActive(now)))
             .ToList());

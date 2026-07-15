@@ -21,6 +21,10 @@ public static class DbSeeder
     public const string AdminClientId = "admin-console";
     public const string AdminClientSecret = "admin-secret-change-me";
 
+    /// <summary>A highly-trusted client permitted to mint tokens on behalf of users (impersonation).</summary>
+    public const string GatewayClientId = "svc-gateway";
+    public const string GatewayClientSecret = "gateway-secret-change-me";
+
     public static async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)
     {
         await using var scope = services.CreateAsyncScope();
@@ -77,6 +81,25 @@ public static class DbSeeder
             admin.ReplaceScopes([AdminApi.Scope]);
             admin.ReplaceAudiences([AdminApi.Audience]);
             db.Clients.Add(admin);
+            await db.SaveChangesAsync(ct);
+        }
+
+        // Trusted gateway: may mint tokens on behalf of a user by exchanging a user key
+        // (subject_token_type = urn:identityserver:params:oauth:token-type:user-key).
+        if (!await db.Clients.AnyAsync(c => c.ClientId == GatewayClientId, ct))
+        {
+            var gateway = new Client
+            {
+                ClientId = GatewayClientId,
+                DisplayName = "API Gateway (trusted, may impersonate users)",
+                Enabled = true,
+                AllowUserImpersonation = true,
+                Secrets = [Secret(GatewayClientId, GatewayClientSecret, clock)],
+            };
+            gateway.ReplaceGrantTypes([GrantTypes.ClientCredentials, GrantTypes.TokenExchange]);
+            gateway.ReplaceScopes(["orders.read", "orders.write"]);
+            gateway.ReplaceAudiences([DemoAudience, DownstreamAudience]);
+            db.Clients.Add(gateway);
             await db.SaveChangesAsync(ct);
         }
     }

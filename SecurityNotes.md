@@ -53,6 +53,30 @@ stays readable. Address these before deploying into your secure environment.
   parameter (RFC 8707), validated against the client's allow-list. For OBO, consider additionally
   verifying that the exchanging service was the intended audience of the subject token.
 
+## User impersonation (`AllowUserImpersonation`)
+
+A client flagged `AllowUserImpersonation` can present a **user key** as the `subject_token` (with
+`subject_token_type = urn:identityserver:params:oauth:token-type:user-key`) and receive a token
+whose `sub` is that user — **without any user credential**. The client *is* the trust anchor here,
+so treat the flag as a high-privilege grant:
+
+- **Grant it to as few clients as possible**, and never to a client whose secret is broadly
+  distributed. A leaked secret on such a client means the holder can mint a token for *any* user
+  the `IUserValidator` resolves. Prefer stronger client auth (mTLS / private-key JWT) for these
+  clients over a shared secret.
+- **The `act` claim is your audit trail.** Every impersonated token carries `act = { sub: <client> }`
+  naming the vouching client. Log issuance with both `sub` and `act.sub` so impersonation is
+  reconstructable after the fact; resource servers should log it too.
+- **Constrain the blast radius** with the same tools as any client: minimal `AllowedScopes`,
+  minimal `AllowedAudiences`, and a short `AccessTokenLifetimeSeconds` for impersonation-capable
+  clients so a minted user token is short-lived.
+- **`IUserValidator` is the authorization boundary.** It decides which keys resolve to which
+  subjects; a permissive implementation (e.g. one that accepts any key) turns the flag into
+  unrestricted user minting. Validate that the user is active/authorized there, not just that the
+  key is well-formed. The demo `DemoUserValidator` resolves a single hard-coded key — replace it.
+- **Rotate the seeded `svc-gateway`** (`gateway-secret-change-me`) or delete it before real use;
+  it exists only to exercise the flow.
+
 ## No interactive login
 
 This is a trusted service-to-service token service: there is **no user login page, cookie session,
@@ -79,8 +103,8 @@ you ever reintroduce a browser-facing flow, restore CSRF protection, hardened co
   client secrets. `AddRateLimiter` with a per-client partition is a good fit.
 - **DB provider.** The app runs on **SQL Server** (migrations live in `Infrastructure/Data/Migrations`,
   applied at startup by the identity host, or as a deploy step in production). The schema is fully
-  denormalized to primitive columns — no JSON: each client's grant types / scopes / audiences /
-  redirect URIs and each token's scopes are child tables of `(FK, Value)` rows. Use a strong SA
+  denormalized to primitive columns — no JSON: each client's grant types / scopes / audiences
+  are child tables of `(FK, Value)` rows. Use a strong SA
   password / managed identity and TLS to the database, not the demo container password.
 - **Secret storage.** Client secrets are PBKDF2-HMAC-SHA256 (210k iterations, per-hash salt,
   constant-time verify). Rotate the seeded demo secret and raise iterations over time as needed.

@@ -11,6 +11,9 @@ public sealed record CreateClientRequest
     public List<string> AllowedAudiences { get; init; } = new();
     public int? AccessTokenLifetimeSeconds { get; init; }
 
+    /// <summary>Permit this client to mint tokens on behalf of a user (impersonation). Off by default.</summary>
+    public bool AllowUserImpersonation { get; init; }
+
     /// <summary>When true (default), the server generates and returns an initial secret.</summary>
     public bool GenerateSecret { get; init; } = true;
 }
@@ -24,6 +27,7 @@ public sealed record UpdateClientRequest
     public List<string>? AllowedScopes { get; init; }
     public List<string>? AllowedAudiences { get; init; }
     public int? AccessTokenLifetimeSeconds { get; init; }
+    public bool? AllowUserImpersonation { get; init; }
 }
 
 public sealed record AddSecretRequest
@@ -47,6 +51,7 @@ public sealed record ClientDetail(
     List<string> AllowedScopes,
     List<string> AllowedAudiences,
     int? AccessTokenLifetimeSeconds,
+    bool AllowUserImpersonation,
     List<SecretInfo> Secrets);
 
 /// <summary>Returned on create. <see cref="Secret"/> is the one-time plaintext, if generated.</summary>

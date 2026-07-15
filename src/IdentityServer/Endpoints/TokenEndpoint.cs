@@ -18,6 +18,7 @@ public static class TokenEndpoint
         ClientAuthenticator clientAuth,
         TokenService tokens,
         IUserClaimsProvider userClaims,
+        IUserValidator users,
         IdentityServerOptions options,
         CancellationToken ct)
     {
@@ -45,7 +46,7 @@ public static class TokenEndpoint
             GrantTypes.ClientCredentials =>
                 await ClientCredentialsAsync(http, form, client, tokens, options, ct),
             GrantTypes.TokenExchange =>
-                await TokenExchangeAsync(http, form, client, tokens, userClaims, options, ct),
+                await TokenExchangeAsync(http, form, client, tokens, userClaims, users, options, ct),
             _ => OAuthHelpers.Error(OAuthErrors.UnsupportedGrantType,
                 $"grant_type '{grantType}' is not supported."),
         };
@@ -81,7 +82,8 @@ public static class TokenEndpoint
 
     private static async Task<IResult> TokenExchangeAsync(
         HttpContext http, IFormCollection form, Client client,
-        TokenService tokens, IUserClaimsProvider userClaims, IdentityServerOptions options, CancellationToken ct)
+        TokenService tokens, IUserClaimsProvider userClaims, IUserValidator users,
+        IdentityServerOptions options, CancellationToken ct)
     {
         if (!client.AllowsGrant(GrantTypes.TokenExchange))
             return OAuthHelpers.Error(OAuthErrors.UnauthorizedClient,
@@ -91,7 +93,7 @@ public static class TokenEndpoint
         var subjectTokenType = form["subject_token_type"].ToString();
         if (string.IsNullOrEmpty(subjectToken))
             return OAuthHelpers.Error(OAuthErrors.InvalidRequest, "subject_token is required.");
-        if (subjectTokenType is not (TokenTypes.AccessToken or TokenTypes.Jwt))
+        if (subjectTokenType is not (TokenTypes.AccessToken or TokenTypes.Jwt or TokenTypes.UserKey))
             return OAuthHelpers.Error(OAuthErrors.InvalidRequest,
                 $"Unsupported subject_token_type '{subjectTokenType}'.");
 
@@ -104,16 +106,37 @@ public static class TokenEndpoint
 
         var issuer = OAuthHelpers.ResolveIssuer(http.Request, options);
 
-        var validation = await tokens.ValidateSelfIssuedAsync(subjectToken, issuer, ct);
-        if (!validation.IsValid)
-            return OAuthHelpers.Error(OAuthErrors.InvalidGrant,
-                "subject_token is not valid or was not issued by this server.");
+        // Resolve the subject (the party the token is minted for) and any inherited delegation.
+        string? subject;
+        object? priorActor = null;
 
-        var subject = validation.Claims.TryGetValue(JwtClaims.Subject, out var sub)
-            ? sub?.ToString()
-            : null;
-        if (string.IsNullOrEmpty(subject))
-            return OAuthHelpers.Error(OAuthErrors.InvalidGrant, "subject_token has no subject.");
+        if (subjectTokenType == TokenTypes.UserKey)
+        {
+            // Trusted-client user exchange: the client vouches for a user by unique key. This is an
+            // impersonation capability, gated per client — see AllowUserImpersonation.
+            if (!client.AllowUserImpersonation)
+                return OAuthHelpers.Error(OAuthErrors.UnauthorizedClient,
+                    "Client is not permitted to mint tokens on behalf of a user.");
+
+            subject = await users.ResolveSubjectAsync(subjectToken, ct);
+            if (string.IsNullOrEmpty(subject))
+                return OAuthHelpers.Error(OAuthErrors.InvalidGrant, "Unknown or inactive user.");
+        }
+        else
+        {
+            // Standard OBO: the subject_token is an access token this server issued.
+            var validation = await tokens.ValidateSelfIssuedAsync(subjectToken, issuer, ct);
+            if (!validation.IsValid)
+                return OAuthHelpers.Error(OAuthErrors.InvalidGrant,
+                    "subject_token is not valid or was not issued by this server.");
+
+            subject = validation.Claims.TryGetValue(JwtClaims.Subject, out var sub) ? sub?.ToString() : null;
+            if (string.IsNullOrEmpty(subject))
+                return OAuthHelpers.Error(OAuthErrors.InvalidGrant, "subject_token has no subject.");
+
+            if (validation.Claims.TryGetValue(JwtClaims.Actor, out var priorAct))
+                priorActor = priorAct;
+        }
 
         if (!TryResolveScopes(form, client, out var scopes, out var scopeError))
             return scopeError!;
@@ -124,8 +147,8 @@ public static class TokenEndpoint
         // RFC 8693 §4.1: the acting party is the authenticated client. Preserve any existing
         // delegation chain by nesting the prior act claim.
         var actor = new Dictionary<string, object> { [JwtClaims.Subject] = client.ClientId };
-        if (validation.Claims.TryGetValue(JwtClaims.Actor, out var priorAct) && priorAct is not null)
-            actor[JwtClaims.Actor] = priorAct;
+        if (priorActor is not null)
+            actor[JwtClaims.Actor] = priorActor;
 
         var lifetime = client.AccessTokenLifetimeSeconds ?? options.AccessTokenLifetimeSeconds;
         var extra = await userClaims.GetClaimsAsync(subject, ct);

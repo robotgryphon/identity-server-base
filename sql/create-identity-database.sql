@@ -39,6 +39,7 @@ CREATE TABLE dbo.Clients (
     DisplayName                nvarchar(200)  NOT NULL,
     Enabled                    bit            NOT NULL,
     AccessTokenLifetimeSeconds int            NULL,
+    AllowUserImpersonation     bit            NOT NULL,  -- may mint tokens on behalf of a user
     CONSTRAINT PK_Clients PRIMARY KEY (ClientId)
 );
 GO
@@ -132,9 +133,9 @@ CREATE TABLE dbo.__EFMigrationsHistory (
     CONSTRAINT PK___EFMigrationsHistory PRIMARY KEY (MigrationId)
 );
 GO
-IF NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId = N'20260707170030_InitialSqlServer')
+IF NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId = N'20260714225125_InitialSqlServer')
 INSERT INTO dbo.__EFMigrationsHistory (MigrationId, ProductVersion)
-VALUES (N'20260707170030_InitialSqlServer', N'10.0.9');
+VALUES (N'20260714225125_InitialSqlServer', N'10.0.9');
 GO
 
 /*==============================================================================================
@@ -151,8 +152,8 @@ GO
 ==============================================================================================*/
 IF NOT EXISTS (SELECT 1 FROM dbo.Clients WHERE ClientId = N'admin-console')
 BEGIN
-    INSERT INTO dbo.Clients (ClientId, DisplayName, Enabled, AccessTokenLifetimeSeconds)
-    VALUES (N'admin-console', N'Admin Console', 1, NULL);
+    INSERT INTO dbo.Clients (ClientId, DisplayName, Enabled, AccessTokenLifetimeSeconds, AllowUserImpersonation)
+    VALUES (N'admin-console', N'Admin Console', 1, NULL, 0);
 
     INSERT INTO dbo.ClientGrantType (ClientId, Value) VALUES (N'admin-console', N'client_credentials');
     INSERT INTO dbo.ClientScope     (ClientId, Value) VALUES (N'admin-console', N'identity.admin');

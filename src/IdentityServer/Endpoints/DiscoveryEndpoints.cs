@@ -30,6 +30,7 @@ public static class DiscoveryEndpoints
                 {
                     TokenTypes.AccessToken,
                     TokenTypes.Jwt,
+                    TokenTypes.UserKey,
                 },
                 ["response_types_supported"] = Array.Empty<string>(),
             });

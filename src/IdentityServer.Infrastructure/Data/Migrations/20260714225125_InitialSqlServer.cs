@@ -18,7 +18,8 @@ namespace IdentityServer.Infrastructure.Data.Migrations
                     ClientId = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                     DisplayName = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                     Enabled = table.Column<bool>(type: "bit", nullable: false),
-                    AccessTokenLifetimeSeconds = table.Column<int>(type: "int", nullable: true)
+                    AccessTokenLifetimeSeconds = table.Column<int>(type: "int", nullable: true),
+                    AllowUserImpersonation = table.Column<bool>(type: "bit", nullable: false)
                 },
                 constraints: table =>
                 {
